@@ -51,6 +51,8 @@ jobs:
             cmake --build build/use --config $config
             ctest --test-dir build/use -C $config --output-on-failure
           done
+          cmake -S examples/use_package -B build/example -DCMAKE_PREFIX_PATH="$PWD/package/$PACKAGE"
+          cmake --build build/example --config Release
       - name: Archive
         run: |
           cd package

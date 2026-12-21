@@ -22,4 +22,5 @@ First version of the C++ client, generated from the PLC library 1.5.8.0.
 - CMake target `srci::client`, installation with `find_package(srci_client)`; optionally also a shared
   library `srci::client_shared` (`-DSRCI_BUILD_SHARED=ON`).
 - Packages for Windows x64 (MSVC) and Linux x64 (GCC) with every release (ThorstenBrach/SRCI_INTERNAL#59).
-- Examples: quickstart, every function of the profile Core, JAKA MiniCobo.
+- Examples: quickstart, every function of the profile Core, JAKA MiniCobo, own project with the
+  ready-made package and the DLL (ThorstenBrach/SRCI_INTERNAL#60).
