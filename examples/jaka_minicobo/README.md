@@ -8,7 +8,7 @@
 - `blending`: probe which TurnMode / ConfigMode and BlendingModes the robot accepts (tiny moves)
 
 > The same example of the [Python client](https://github.com/ThorstenBrach/SRCI_CLIENT_PY) was used with the
-> JAKA MiniCobo. This C++ version has only run against a simulated robot controller so far. Start with
+> JAKA MiniCobo. This C++ version ran `info` and `move` (J6 by 1 deg, T1 external) on the robot, firmware 3.3.15; `blending` only with Python. Start with
 > `info`, which does not move the robot.
 
 ```
@@ -103,6 +103,11 @@ Measured with the **Python client**, controller 1.7.1 (1.7.1_46), SRCI 1.1:
 With firmware **3.3.15** use `--force-core`. A waiting motion is reported only as `CommandInterrupted`, not as
 `CommandBuffered`. After a restart ReadActualPosition returns 0 for **all joints without an error** until the drives have
 been switched on. `move` reads the position again after EnableRobot and does not move if it differs.
+
+Measured with this **C++ example** (2026-12-21, firmware 3.3.15, SRCI 1.5, T1 external, 256 bytes):
+`move --joint 6 --delta 1 --force-core --hold-to-run`: initialized after 0.7 s, drives on after 5 s, J6 -52.77 -> -51.77 ->
+-52.77 deg, 452 exchanges without a timeout, round trip at most 25 ms. The two messages `16#6F01` (interrupted) are expected:
+each motion waits for the rising edge of `HoldToRun`.
 
 ## 6. Troubleshooting
 

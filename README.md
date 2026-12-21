@@ -20,7 +20,7 @@ More information about SRCI :
 
 There is no release yet. All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
 
-The C++ client has **not been tested with a real robot yet**. Tests with robots and further optimizations are required before practical use.
+The C++ client has only had a **first short test with a real robot** (JAKA MiniCobo: reading data, one joint by 1 deg). More tests with robots and further optimizations are required before practical use.
 
 # Software delivery
 
