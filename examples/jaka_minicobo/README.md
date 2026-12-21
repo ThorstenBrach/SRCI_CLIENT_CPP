@@ -78,6 +78,8 @@ MoveAxesAbsolute to the target → MoveAxesAbsolute back → EnableRobot off.
 | `--override`, `--velocity` | 10, 10 | speed override [%] / velocity rate [%] (`move`) |
 | `--lifesign-ms` | 500 | LifeSign timeout (sent with ExchangeConfiguration, also checked by the client). The JAKA sends no LifeSign for about 200 ms while it switches the drives off after a rejected command - with 100 ms the connection was lost |
 | `--timeout` | 15 | time for the initialization [s] |
+| `--force-core` | – | the functions of the profile Core count as supported, whatever the RC reports in `RCSupportedFunctions`. Firmware 3.3.15 reports none of them although it executes the commands; without the option they end with `16#0005` |
+| `--hold-to-run` | – | `move` in T1 / T2 external: the program sets `HoldToRun` of EnableRobot while the motion runs. Without the option `move` refuses these modes |
 | `--yes` | – | move without confirmation |
 | `--log FILE` | `minicobo_<date>_<time>.log` | log file in the current folder (see 7.) |
 | `--no-log` | – | no log file |
@@ -98,6 +100,9 @@ Measured with the **Python client**, controller 1.7.1 (1.7.1_46), SRCI 1.1:
 | After GroupStop | the next motion runs after GroupReset |
 | Firmware | the automatic update to controller 1.7.2 broke the PROFINET communication with JSI 1.6.33 (the inputs stayed 0); 1.7.1 works |
 
+With firmware **3.3.15** use `--force-core`. A waiting motion is reported only as `CommandInterrupted`, not as
+`CommandBuffered`.
+
 ## 6. Troubleshooting
 
 | Symptom | Cause / check |
@@ -109,6 +114,7 @@ Measured with the **Python client**, controller 1.7.1 (1.7.1_46), SRCI 1.1:
 | TelegramState 164 | SRCI version of the robot firmware ≠ 1.x |
 | initialized, then lost again (LifeSign timeout) | cycle too slow or blocked: `MaxInterval` of the gateway, `--lifesign-ms` higher, PLC task / PROFINET cycle shorter |
 | `16#8E03 … Optional parameter value not supported` | the RC does not support an optional parameter (e.g. `VelocityRate`): `--velocity -1` |
+| `16#0070` control source is not SRCI | switch the control source of the JAKA to external control; the robot must be in automatic mode for the switch |
 | EnableRobot refused, `16#8C04` | an error of the RC is pending (e.g. from the last connection): GroupReset first (`move` and `blending` do that) |
 | move refused (`16#8xxx`) | the message text in the "Messages" section names the reason (mode, enable, limits) |
 

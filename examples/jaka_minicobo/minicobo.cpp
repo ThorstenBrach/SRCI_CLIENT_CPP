@@ -36,6 +36,7 @@ namespace {
 // ---------------------------------------------------------------------------- configuration
 
 constexpr REAL MAX_DELTA = 30.0F;  // [deg] largest relative move this example accepts
+constexpr double ENABLE_TIME = 25.0;  // [s] the JAKA needs about 5 s, after an emergency stop about 20 s
 
 struct Arguments {
     std::string command;
@@ -49,6 +50,8 @@ struct Arguments {
     int lifesign_ms = 500;   // the JAKA sends no LifeSign for ~200 ms while it switches the drives off
     double timeout = 15.0;   // [s] for the initialization
     bool yes = false;
+    bool force_core = false;
+    bool hold_to_run = false;
     bool debug = false;
     bool trace_all = false;
     bool no_log = false;
@@ -149,6 +152,56 @@ private:
     int _header = -1;
 };
 
+// ---------------------------------------------------------------------------- peculiarities of the robot
+
+/// --force-core: the functions of the profile "Core" count as supported, whatever the RC reports. For an RC that
+/// reports no RCSupportedFunctions although it executes the commands (JAKA firmware 3.3.15: all bits 0).
+/// The RobotTask copies the reported bits in every cycle, so this has to be the first block of the program.
+class ForceCoreFunctions : public FunctionBlock {
+public:
+    srci::AxesGroup* AxesGroup = nullptr;
+    IMessageLogger* ExternalLogger = nullptr;
+    Severity LogLevel = Severity::INFO;
+
+    void operator()() override {
+        if (!AxesGroup->State.Initialized) return;
+        auto& f = AxesGroup->State.RobotData.RCSupportedFunctions;
+        f.ReadRobotData = f.EnableRobot = f.GroupReset = f.ReadActualPosition = f.ReadActualPositionCyclic =
+            f.ExchangeConfiguration = f.SetSequence = f.ChangeSpeedOverride = f.ReadMessages =
+            f.ReadRobotReferenceDynamics = f.WriteFrameData = f.WriteToolData = f.WriteLoadData =
+            f.WriteRobotReferenceDynamics = f.WriteRobotDefaultDynamics = f.ReadRobotDefaultDynamics =
+            f.ReadFrameData = f.ReadToolData = f.ReadLoadData = f.ReadRobotSWLimits = f.GroupJog =
+            f.MoveLinearAbsolute = f.MoveDirectAbsolute = f.MoveAxesAbsolute = f.GroupStop = f.GroupContinue =
+            f.GroupInterrupt = f.ReturnToPrimary = true;
+    }
+};
+
+/// --hold-to-run: in the operation modes T1 / T2 external the robot moves only while HoldToRun of EnableRobot is
+/// TRUE, and a waiting motion starts with its rising edge. Called in every cycle while the motion runs. The JAKA
+/// reports a waiting motion only as CommandInterrupted.
+void hold_to_run(MC_EnableRobotFB& enable, const MC_MoveAxesAbsoluteFB& move) {
+    const bool waiting = move.CommandBuffered || move.CommandInterrupted;
+    enable.ParCmd.HoldToRun = waiting || (move.Active && enable.ParCmd.HoldToRun);
+}
+
+OperationMode operation_mode(SrciClient& client) {
+    OperationMode mode{};
+    client.call([&] { mode = client.program().axes_group.State.StatusRobotArm.OperationMode; });
+    return mode;
+}
+
+const char* text(OperationMode mode) {
+    switch (mode) {
+        case OperationMode::T1_LOCAL: return "T1 (local)";
+        case OperationMode::T2_LOCAL: return "T2 (local)";
+        case OperationMode::AUTO: return "automatic (local)";
+        case OperationMode::AUTO_EXT: return "automatic external";
+        case OperationMode::T1_EXT: return "T1 external";
+        case OperationMode::T2_EXT: return "T2 external";
+        default: return "unknown";
+    }
+}
+
 // ---------------------------------------------------------------------------- connection
 
 /// Why the RobotTask is not initialized: the TelegramState and the hints for the usual causes.
@@ -225,6 +278,8 @@ void show_robot(SrciClient& client) {
         show("RCFirmwareVersion", robot.RCFirmwareVersion.c_str());
         show("InterpreterCycleTime [ms]", static_cast<int>(robot.InterpreterCycleTime));
         show_supported_functions(robot.RCSupportedFunctions);
+
+        show("operation mode", text(state.StatusRobotArm.OperationMode));
 
         section("Configuration (ExchangeConfiguration)");
         show("HighestToolIndex", static_cast<int>(state.ConfigurationData.HighestToolIndex));
@@ -320,7 +375,7 @@ public:
     }
 };
 
-void move_joints(SrciClient& client, const RobotJointPosition& target, double velocity) {
+void move_joints(SrciClient& client, MC_EnableRobotFB& enable, const RobotJointPosition& target, double velocity, bool hold) {
     auto& move = client.create<MC_MoveAxesAbsoluteFB>();
     move.ParCmd.JointPosition = target;
     // optional parameter: % of the reference velocity, -1 = default dynamics of the RC. Acceleration and
@@ -330,15 +385,18 @@ void move_joints(SrciClient& client, const RobotJointPosition& target, double ve
     client.run_until(
         [&] {
             CtrlC::check();
+            if (hold) hold_to_run(enable, move);
             return move.Done || move.Error || move.CommandAborted;
         },
-        60.0, "move");
+        30.0, "move");
+    client.call([&] { enable.ParCmd.HoldToRun = false; });
     client.wait_done(move);
 }
 
 /// Stops the robot after an error; the error itself is reported by the caller.
-void stop_robot(SrciClient& client) {
+void stop_robot(SrciClient& client, MC_EnableRobotFB& enable) {
     std::printf("\n  stopping the robot (GroupStop)\n");
+    client.call([&] { enable.ParCmd.HoldToRun = false; });
     try {
         client.execute<MC_GroupStopFB>(5.0, false);
     } catch (const SrciError&) {
@@ -360,23 +418,32 @@ void move_relative(SrciClient& client, const Arguments& args) {
     show("joint", format("J%d", args.joint));
     show("start -> target [deg]", format("%.2f -> %.2f -> back", angle - args.delta, angle));
     show("override / velocity [%]", format("%.0f / %.1f", args.override_, args.velocity));
+    const OperationMode mode = operation_mode(client);
+    const bool manual = mode == OperationMode::T1_EXT || mode == OperationMode::T2_EXT;
+    show("operation mode", text(mode));
+    if (!manual && mode != OperationMode::AUTO_EXT) {
+        throw std::runtime_error("the robot must be in an external operation mode");
+    }
+    if (manual && !args.hold_to_run) {
+        throw std::runtime_error("T1 / T2 external: the robot moves only with --hold-to-run (see README.md)");
+    }
     if (!args.yes && !confirm("THE ROBOT WILL MOVE. Is the working area clear?")) {
         std::printf("  cancelled\n");
         return;
     }
     client.execute<MC_GroupResetFB>();
     auto& enable = client.create<MC_EnableRobotFB>();
-    client.enable(enable);
+    client.enable(enable, ENABLE_TIME);
     show("EnableRobot", "enabled");
     const CtrlC ctrl_c;
     try {
         set_override(client, args.override_);
-        move_joints(client, target, args.velocity);
+        move_joints(client, enable, target, args.velocity, manual);
         show("reached", text(read_position(client).ActualJointPosition));
-        move_joints(client, start, args.velocity);
+        move_joints(client, enable, start, args.velocity, manual);
         show("back at start", text(read_position(client).ActualJointPosition));
     } catch (...) {
-        stop_robot(client);
+        stop_robot(client, enable);
         client.disable(enable);
         throw;
     }
@@ -502,7 +569,7 @@ void restart(SrciClient& client, MC_EnableRobotFB& enable) {
     if (paused) attempt([&] { client.execute<MC_GroupContinueFB>(5.0, false); });
     attempt([&] { client.disable(enable); });
     attempt([&] { client.execute<MC_GroupResetFB>(5.0, false); });
-    client.enable(enable);
+    client.enable(enable, ENABLE_TIME);
 }
 
 void probe_blending(SrciClient& client, const Arguments& args) {
@@ -513,7 +580,7 @@ void probe_blending(SrciClient& client, const Arguments& args) {
     }
     client.execute<MC_GroupResetFB>();
     auto& enable = client.create<MC_EnableRobotFB>();
-    client.enable(enable);
+    client.enable(enable, ENABLE_TIME);
     const CtrlC ctrl_c;
     try {
         set_override(client, args.override_);
@@ -547,7 +614,7 @@ void probe_blending(SrciClient& client, const Arguments& args) {
             }
         }
     } catch (...) {
-        stop_robot(client);
+        stop_robot(client, enable);
         client.disable(enable);
         throw;
     }
@@ -567,6 +634,8 @@ int usage(const std::string& error = "") {
         "  --velocity 10        velocity rate [%%], -1 = default dynamics of the RC\n"
         "  --lifesign-ms 500    LifeSign timeout\n"
         "  --timeout 15         time for the initialization [s]\n"
+        "  --force-core         ignore RCSupportedFunctions for the profile Core (JAKA firmware 3.3.15)\n"
+        "  --hold-to-run        move: allow T1 / T2 external, the program sets HoldToRun\n"
         "  --yes                move without asking\n"
         "  --log FILE           log file (default minicobo_<date>_<time>.log), --no-log: none\n"
         "  --trace-all          log file: every telegram (else only changes)\n"
@@ -591,6 +660,7 @@ int run(const Arguments& args) {
     cfg.Rob.Parameter.MessageLevel = MessageLevel::WARNING;  // messages of the robot controller from WARNING on
     client.program().external_logger = &log;
     client.program().log_level = Severity::DEBUG;
+    if (args.force_core) client.program().add(client.create<ForceCoreFunctions>());
     int result = 0;
     try {
         initialize(client, args.timeout);
@@ -624,6 +694,10 @@ int main(int argc, char** argv) {
             const std::string name = argv[i];
             if (name == "--yes") {
                 args.yes = true;
+            } else if (name == "--force-core") {
+                args.force_core = true;
+            } else if (name == "--hold-to-run") {
+                args.hold_to_run = true;
             } else if (name == "--debug") {
                 args.debug = true;
             } else if (name == "--trace-all") {
