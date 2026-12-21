@@ -6,11 +6,14 @@
 //     minicobo move --joint 6 --delta 5
 //         enable the robot, move ONE joint by a few degrees relative to its current position (slow: override
 //         and velocity in %), move back, disable. THE ROBOT MOVES.
+//     minicobo tour
+//         linear and joint moves around the current position: 50 mm up, J1 and the wrist, a square of 40 mm,
+//         back to the start. THE ROBOT MOVES.
 //     minicobo blending
 //         which TurnMode / ConfigMode and blending modes the RC accepts (tiny moves: 1 mm up / J6 +0.5 deg
 //         and back). THE ROBOT MOVES.
 //
-// move and blending ask for confirmation unless --yes is given. Gateway: 192.168.2.10:5000, 256 bytes per
+// move, tour and blending ask for confirmation unless --yes is given. Gateway: 192.168.2.10:5000, 256 bytes per
 // direction (--host, --port, --length). Options: minicobo --help, explained in README.md next to this file.
 //
 // SPDX-License-Identifier: MIT
@@ -179,7 +182,8 @@ public:
 /// --hold-to-run: in the operation modes T1 / T2 external the robot moves only while HoldToRun of EnableRobot is
 /// TRUE, and a waiting motion starts with its rising edge. Called in every cycle while the motion runs. The JAKA
 /// reports a waiting motion only as CommandInterrupted.
-void hold_to_run(MC_EnableRobotFB& enable, const MC_MoveAxesAbsoluteFB& move) {
+template <typename Move>
+void hold_to_run(MC_EnableRobotFB& enable, const Move& move) {
     const bool waiting = move.CommandBuffered || move.CommandInterrupted;
     enable.ParCmd.HoldToRun = waiting || (move.Active && enable.ParCmd.HoldToRun);
 }
@@ -375,12 +379,9 @@ public:
     }
 };
 
-void move_joints(SrciClient& client, MC_EnableRobotFB& enable, const RobotJointPosition& target, double velocity, bool hold) {
-    auto& move = client.create<MC_MoveAxesAbsoluteFB>();
-    move.ParCmd.JointPosition = target;
-    // optional parameter: % of the reference velocity, -1 = default dynamics of the RC. Acceleration and
-    // deceleration stay at the default: not every RC supports them (16#8E03).
-    move.ParCmd.VelocityRate = static_cast<REAL>(velocity);
+/// Starts a motion and waits for its end; hold: with HoldToRun (T1 / T2 external).
+template <typename Move>
+void run_move(SrciClient& client, MC_EnableRobotFB& enable, Move& move, bool hold) {
     client.start(move);
     client.run_until(
         [&] {
@@ -391,6 +392,23 @@ void move_joints(SrciClient& client, MC_EnableRobotFB& enable, const RobotJointP
         30.0, "move");
     client.call([&] { enable.ParCmd.HoldToRun = false; });
     client.wait_done(move);
+}
+
+void move_joints(SrciClient& client, MC_EnableRobotFB& enable, const RobotJointPosition& target, double velocity, bool hold) {
+    auto& move = client.create<MC_MoveAxesAbsoluteFB>();
+    move.ParCmd.JointPosition = target;
+    // optional parameter: % of the reference velocity, -1 = default dynamics of the RC. Acceleration and
+    // deceleration stay at the default: not every RC supports them (16#8E03).
+    move.ParCmd.VelocityRate = static_cast<REAL>(velocity);
+    run_move(client, enable, move, hold);
+}
+
+/// Linear move with exact stop; TurnMode FREE and ConfigMode SAME (the defaults) are what the JAKA supports.
+void move_linear(SrciClient& client, MC_EnableRobotFB& enable, const RobotCartesianPosition& target, double velocity, bool hold) {
+    auto& move = client.create<MC_MoveLinearAbsoluteFB>();
+    move.ParCmd.Position = target;
+    move.ParCmd.VelocityRate = static_cast<REAL>(velocity);
+    run_move(client, enable, move, hold);
 }
 
 /// Stops the robot after an error; the error itself is reported by the caller.
@@ -416,6 +434,20 @@ void check_position(SrciClient& client, const RobotJointPosition& before) {
     }
 }
 
+/// The robot must be in an external operation mode; true: T1 / T2, the motions need HoldToRun.
+bool check_operation_mode(SrciClient& client, const Arguments& args) {
+    const OperationMode mode = operation_mode(client);
+    const bool manual = mode == OperationMode::T1_EXT || mode == OperationMode::T2_EXT;
+    show("operation mode", text(mode));
+    if (!manual && mode != OperationMode::AUTO_EXT) {
+        throw std::runtime_error("the robot must be in an external operation mode");
+    }
+    if (manual && !args.hold_to_run) {
+        throw std::runtime_error("T1 / T2 external: the robot moves only with --hold-to-run (see README.md)");
+    }
+    return manual;
+}
+
 void move_relative(SrciClient& client, const Arguments& args) {
     const auto limits = read_limits(client);
     const RobotJointPosition start = show_position(client);
@@ -431,15 +463,7 @@ void move_relative(SrciClient& client, const Arguments& args) {
     show("joint", format("J%d", args.joint));
     show("start -> target [deg]", format("%.2f -> %.2f -> back", angle - args.delta, angle));
     show("override / velocity [%]", format("%.0f / %.1f", args.override_, args.velocity));
-    const OperationMode mode = operation_mode(client);
-    const bool manual = mode == OperationMode::T1_EXT || mode == OperationMode::T2_EXT;
-    show("operation mode", text(mode));
-    if (!manual && mode != OperationMode::AUTO_EXT) {
-        throw std::runtime_error("the robot must be in an external operation mode");
-    }
-    if (manual && !args.hold_to_run) {
-        throw std::runtime_error("T1 / T2 external: the robot moves only with --hold-to-run (see README.md)");
-    }
+    const bool manual = check_operation_mode(client, args);
     if (!args.yes && !confirm("THE ROBOT WILL MOVE. Is the working area clear?")) {
         std::printf("  cancelled\n");
         return;
@@ -456,6 +480,91 @@ void move_relative(SrciClient& client, const Arguments& args) {
         show("reached", text(read_position(client).ActualJointPosition));
         move_joints(client, enable, start, args.velocity, manual);
         show("back at start", text(read_position(client).ActualJointPosition));
+    } catch (...) {
+        stop_robot(client, enable);
+        client.disable(enable);
+        throw;
+    }
+    client.disable(enable);
+    show("EnableRobot", "disabled");
+}
+
+// ---------------------------------------------------------------------------- tour
+
+/// Linear and joint moves around the current position, each with an exact stop. The first move goes up, so
+/// that everything else happens above the start position; the last one goes back down to it.
+void tour(SrciClient& client, const Arguments& args) {
+    constexpr REAL UP = 50.0F;      // [mm]
+    constexpr REAL SQUARE = 40.0F;  // [mm]
+    const auto limits = read_limits(client);
+    const RobotJointPosition before = show_position(client);
+    section("Tour");
+    show("override / velocity [%]", format("%.0f / %.1f", args.override_, args.velocity));
+    const bool manual = check_operation_mode(client, args);
+    if (!args.yes && !confirm("THE ROBOT WILL MOVE (linear up to 50 mm, joints up to 30 deg). Is the working area clear?")) {
+        std::printf("  cancelled\n");
+        return;
+    }
+    client.execute<MC_GroupResetFB>();
+    auto& enable = client.create<MC_EnableRobotFB>();
+    client.enable(enable, ENABLE_TIME);
+    show("EnableRobot", "enabled");
+    const CtrlC ctrl_c;
+    const auto line = [&](const char* name, const RobotCartesianPosition& target) {
+        move_linear(client, enable, target, args.velocity, manual);
+        const auto c = read_position(client).ActualCartesianPosition;
+        show(name, format("X=%8.2f  Y=%8.2f  Z=%8.2f", c.X, c.Y, c.Z));
+        if (!(std::abs(c.X - target.X) <= 1.0F && std::abs(c.Y - target.Y) <= 1.0F && std::abs(c.Z - target.Z) <= 1.0F)) {
+            throw std::runtime_error("target position not reached");
+        }
+    };
+    const auto axes = [&](const char* name, const RobotJointPosition& target) {
+        RobotJointPosition wanted = target;
+        for (int j = 1; j <= 6; ++j) {
+            const auto [lower, upper] = limits[static_cast<std::size_t>(j - 1)];
+            if (!(lower < joint(wanted, j) && joint(wanted, j) < upper)) {
+                throw std::runtime_error(format("J%d target %.2f outside the SW limits", j, joint(wanted, j)));
+            }
+        }
+        move_joints(client, enable, target, args.velocity, manual);
+        RobotJointPosition actual = read_position(client).ActualJointPosition;
+        show(name, text(actual));
+        for (int j = 1; j <= 6; ++j) {
+            if (!(std::abs(joint(actual, j) - joint(wanted, j)) <= 0.5F)) throw std::runtime_error("target position not reached");
+        }
+    };
+    try {
+        check_position(client, before);
+        set_override(client, args.override_);
+        const auto start = read_position(client).ActualCartesianPosition;
+        auto above = start;
+        above.Z += UP;
+        line("linear: up", above);
+
+        const RobotJointPosition home = read_position(client).ActualJointPosition;
+        RobotJointPosition target = home;
+        target.J1 += 10.0F;
+        axes("axes: J1 +10", target);
+        target.J1 -= 20.0F;
+        axes("axes: J1 -10", target);
+        axes("axes: J1 back", home);
+        target = home;
+        target.J4 += 10.0F;
+        target.J5 -= 10.0F;
+        target.J6 += 30.0F;
+        axes("axes: J4 J5 J6 together", target);
+        axes("axes: wrist back", home);
+
+        auto corner = above;  // a square, first away from the base
+        const REAL out = above.X < 0 ? -SQUARE : SQUARE;
+        corner.X += out;
+        line("linear: square 1", corner);
+        corner.Y += SQUARE;
+        line("linear: square 2", corner);
+        corner.X -= out;
+        line("linear: square 3", corner);
+        line("linear: square 4", above);
+        line("linear: down, start", start);
     } catch (...) {
         stop_robot(client, enable);
         client.disable(enable);
@@ -640,7 +749,7 @@ void probe_blending(SrciClient& client, const Arguments& args) {
 int usage(const std::string& error = "") {
     if (!error.empty()) std::printf("error: %s\n\n", error.c_str());
     std::printf(
-        "usage: minicobo info | move | blending [options]\n"
+        "usage: minicobo info | move | tour | blending [options]\n"
         "  --host 192.168.2.10  --port 5000   PLC gateway\n"
         "  --length 256         telegram length [bytes] per direction\n"
         "  --joint 6  --delta 5 move: joint and relative move [deg]\n"
@@ -649,7 +758,7 @@ int usage(const std::string& error = "") {
         "  --lifesign-ms 500    LifeSign timeout\n"
         "  --timeout 15         time for the initialization [s]\n"
         "  --force-core         ignore RCSupportedFunctions for the profile Core (JAKA firmware 3.3.15)\n"
-        "  --hold-to-run        move: allow T1 / T2 external, the program sets HoldToRun\n"
+        "  --hold-to-run        move, tour: allow T1 / T2 external, the program sets HoldToRun\n"
         "  --yes                move without asking\n"
         "  --log FILE           log file (default minicobo_<date>_<time>.log), --no-log: none\n"
         "  --trace-all          log file: every telegram (else only changes)\n"
@@ -684,6 +793,8 @@ int run(const Arguments& args) {
             show_position(client);
         } else if (args.command == "move") {
             move_relative(client, args);
+        } else if (args.command == "tour") {
+            tour(client, args);
         } else {
             probe_blending(client, args);
         }
@@ -702,7 +813,7 @@ int run(const Arguments& args) {
 int main(int argc, char** argv) {
     Arguments args;
     if (argc > 1) args.command = argv[1];
-    if (args.command != "info" && args.command != "move" && args.command != "blending") return usage();
+    if (args.command != "info" && args.command != "move" && args.command != "tour" && args.command != "blending") return usage();
     try {
         for (int i = 2; i < argc; ++i) {
             const std::string name = argv[i];

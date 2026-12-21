@@ -24,5 +24,5 @@ First version of the C++ client, generated from the PLC library 1.5.8.0.
 - Packages for Windows x64 (MSVC) and Linux x64 (GCC) with every release (ThorstenBrach/SRCI_INTERNAL#59).
 - Examples: quickstart, every function of the profile Core, JAKA MiniCobo, own project with the
   ready-made package and the DLL (ThorstenBrach/SRCI_INTERNAL#60).
-- Example JAKA MiniCobo: `--force-core` and `--hold-to-run` for firmware 3.3.15, the position is checked again after
+- Example JAKA MiniCobo: command `tour` (linear and joint moves), `--force-core` and `--hold-to-run` for firmware 3.3.15, the position is checked again after
   switching on; first test on the robot (ThorstenBrach/SRCI_INTERNAL#62).

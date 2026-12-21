@@ -8,7 +8,7 @@
 - `blending`: probe which TurnMode / ConfigMode and BlendingModes the robot accepts (tiny moves)
 
 > The same example of the [Python client](https://github.com/ThorstenBrach/SRCI_CLIENT_PY) was used with the
-> JAKA MiniCobo. This C++ version ran `info` and `move` (J6 by 1 deg, T1 external) on the robot, firmware 3.3.15; `blending` only with Python. Start with
+> JAKA MiniCobo. This C++ version ran `info`, `move` and `tour` (T1 external) on the robot, firmware 3.3.15; `blending` only with Python. Start with
 > `info`, which does not move the robot.
 
 ```
@@ -67,6 +67,18 @@ MoveAxesAbsolute to the target → MoveAxesAbsolute back → EnableRobot off.
 - Have the emergency stop of the robot within reach. SRCI is not a safety interface; a PC is
   not a real-time system.
 
+### `tour` – THE ROBOT MOVES
+
+```bash
+minicobo tour --override 30 --velocity 30
+```
+
+Eleven moves around the current position, each with an exact stop: linear 50 mm up, J1 +10 / -10 deg and back, J4 J5 J6
+together (+10 / -10 / +30 deg) and back, a linear square of 40 mm (first away from the base), linear down to the start.
+The program compares the position after every move with the target; on a deviation or an error it stops the robot like
+`move`. The path has to be free for the current pose: only the targets of the joint moves are checked against the limits.
+Override and velocity rate multiply: 30 % and 30 % are about 9 % of the maximum speed.
+
 ## 4. Options
 
 | Option | Default | Meaning |
@@ -79,7 +91,7 @@ MoveAxesAbsolute to the target → MoveAxesAbsolute back → EnableRobot off.
 | `--lifesign-ms` | 500 | LifeSign timeout (sent with ExchangeConfiguration, also checked by the client). The JAKA sends no LifeSign for about 200 ms while it switches the drives off after a rejected command - with 100 ms the connection was lost |
 | `--timeout` | 15 | time for the initialization [s] |
 | `--force-core` | – | the functions of the profile Core count as supported, whatever the RC reports in `RCSupportedFunctions`. Firmware 3.3.15 reports none of them although it executes the commands; without the option they end with `16#0005` |
-| `--hold-to-run` | – | `move` in T1 / T2 external: the program sets `HoldToRun` of EnableRobot while the motion runs. Without the option `move` refuses these modes |
+| `--hold-to-run` | – | `move` and `tour` in T1 / T2 external: the program sets `HoldToRun` of EnableRobot while the motion runs. Without the option they refuse these modes |
 | `--yes` | – | move without confirmation |
 | `--log FILE` | `minicobo_<date>_<time>.log` | log file in the current folder (see 7.) |
 | `--no-log` | – | no log file |
@@ -108,6 +120,8 @@ Measured with this **C++ example** (2026-12-21, firmware 3.3.15, SRCI 1.5, T1 ex
 `move --joint 6 --delta 1 --force-core --hold-to-run`: initialized after 0.7 s, drives on after 5 s, J6 -52.77 -> -51.77 ->
 -52.77 deg, 452 exchanges without a timeout, round trip at most 25 ms. The two messages `16#6F01` (interrupted) are expected:
 each motion waits for the rising edge of `HoldToRun`.
+`tour --override 30 --velocity 30 --force-core --hold-to-run`: all 11 linear and joint moves reached their targets, 2344
+exchanges without a timeout, round trip at most 29 ms.
 
 ## 6. Troubleshooting
 
