@@ -101,7 +101,8 @@ Measured with the **Python client**, controller 1.7.1 (1.7.1_46), SRCI 1.1:
 | Firmware | the automatic update to controller 1.7.2 broke the PROFINET communication with JSI 1.6.33 (the inputs stayed 0); 1.7.1 works |
 
 With firmware **3.3.15** use `--force-core`. A waiting motion is reported only as `CommandInterrupted`, not as
-`CommandBuffered`.
+`CommandBuffered`. After a restart ReadActualPosition returns 0 for **all joints without an error** until the drives have
+been switched on. `move` reads the position again after EnableRobot and does not move if it differs.
 
 ## 6. Troubleshooting
 
