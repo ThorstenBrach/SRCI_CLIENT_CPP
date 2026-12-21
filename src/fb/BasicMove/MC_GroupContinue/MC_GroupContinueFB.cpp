@@ -47,12 +47,12 @@ BOOL MC_GroupContinueFB::CheckFunctionSupported(::srci::AxesGroup& AxesGroup) {
 BOOL MC_GroupContinueFB::CheckParameterChanged(::srci::AxesGroup& AxesGroup) {
     BOOL CheckParameterChanged = false;
     // Check ParCmd Size is > 0, because MemCmp does not work correctly with size = 0
-    if ((UDINT(sizeof(GroupContinueParCmd)) == 0U) || (_stepCmd == 0)) {
+    if ((UDINT(0) == 0U) || (_stepCmd == 0)) {
         return CheckParameterChanged;
     }
 
     // compare memory
-    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(sizeof(GroupContinueParCmd))) != RobotLibraryConstants::OK;
+    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(0)) != RobotLibraryConstants::OK;
     // check parameter valid ?
     _parameterValid = this->CheckParameterValid(AxesGroup);
     // the synchronization is checked only at the start of the command (OnExecRun step 0);
@@ -139,7 +139,7 @@ DINT MC_GroupContinueFB::OnExecRun(::srci::AxesGroup& AxesGroup) {
                     // set busy flag
                     Busy = true;
                     // Reset command outputs
-                    SysDepMemSet(adr(&OutCmd), 0, UDINT(sizeof(GroupContinueOutCmd)));
+                    SysDepMemSet(adr(&OutCmd), 0, UDINT(0));
                     // apply command parameter
                     _parCmd = ParCmd;
                     // init parameter sequence

@@ -7,6 +7,17 @@ The version is the version of the PLC library the client is generated from (1.5.
 V1.5.8.0, profile V1.5, specification V1.5.9); releases of the C++ part only count a fourth digit
 (1.5.8.1, ...).
 
+## [1.5.8.1] - 2026-12-21
+
+### Fixed
+- Function blocks without input parameters (GroupReset, GroupStop, GroupContinue, GroupInterrupt, ReadRobotSWLimits,
+  FreeDrive, ReadCallSubprogramCyclic, ...) compared a byte that was never initialized and, depending on the memory
+  content, took their parameters as changed in every cycle: the command was sent again and again, and
+  ReadCallSubprogramCyclic never became Enabled (ThorstenBrach/SRCI_INTERNAL#65).
+
+### Changed
+- README: links to the documentation in the wiki.
+
 ## [1.5.8] - 2026-12-21
 
 First version of the C++ client, generated from the PLC library 1.5.8.0.

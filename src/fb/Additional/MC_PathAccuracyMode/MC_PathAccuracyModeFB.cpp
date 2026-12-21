@@ -54,9 +54,9 @@ BOOL MC_PathAccuracyModeFB::CheckParameterChanged(::srci::AxesGroup& AxesGroup) 
     }
 
     // Check ParCmd Size is > 0, because MemCmp does not work correctly with size = 0
-    if (UDINT(sizeof(PathAccuracyModeParCmd)) > 0U) {
+    if (UDINT(0) > 0U) {
         // compare memory
-        _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(sizeof(PathAccuracyModeParCmd))) != RobotLibraryConstants::OK;
+        _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(0)) != RobotLibraryConstants::OK;
     }
 
     // check parameter valid ?
@@ -273,7 +273,7 @@ DINT MC_PathAccuracyModeFB::OnExecRun(::srci::AxesGroup& AxesGroup) {
                     // set busy flag
                     Busy = true;
                     // Reset command outputs
-                    SysDepMemSet(adr(&OutCmd), 0, UDINT(sizeof(PathAccuracyModeOutCmd)));
+                    SysDepMemSet(adr(&OutCmd), 0, UDINT(0));
                     // apply command parameter
                     _parCmd = ParCmd;
                     // init parameter sequence

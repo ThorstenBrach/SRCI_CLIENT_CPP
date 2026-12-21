@@ -23,7 +23,7 @@
 namespace srci {
 
 /// Version of the client = version of the PLC library it is generated from.
-inline constexpr const char* CLIENT_VERSION = "1.5.8";
+inline constexpr const char* CLIENT_VERSION = "1.5.8.1";
 
 /// Current date and time in the local time zone, input SystemTime of MC_RobotTaskFB.
 SystemTime system_time_now();

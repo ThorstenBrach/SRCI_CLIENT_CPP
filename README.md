@@ -1,4 +1,5 @@
 [![build](https://github.com/ThorstenBrach/SRCI_CLIENT_CPP/actions/workflows/build.yml/badge.svg)](https://github.com/ThorstenBrach/SRCI_CLIENT_CPP/actions/workflows/build.yml)
+[![Documentation: Wiki](https://img.shields.io/badge/documentation-wiki-2ea44f?logo=github)](https://github.com/ThorstenBrach/SRCI/wiki)
 
 # Standard Robot Command Interface (SRCI) – C++ client
 
@@ -14,13 +15,23 @@ More information about SRCI :
 
 👉 General Info : https://www.profibus.com/technologies/robotics-srci
 
-👉 PLC library and Wiki : https://github.com/ThorstenBrach/SRCI/wiki
+👉 Documentation (Wiki) : https://github.com/ThorstenBrach/SRCI/wiki
 
 # Status
 
-First release: **1.5.8**. All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
+All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
 
 The C++ client was **tested with a real robot** for the first time on 2026-12-21: a JAKA MiniCobo (firmware 3.3.15) over the TwinCAT TCP/IP bridge, reading data and slow linear and joint moves ([results](examples/jaka_minicobo/README.md#5-results-with-the-jaka-minicobo)). More tests with robots and further optimizations are required before practical use.
+
+# Documentation
+
+The user manual is the **[SRCI Wiki](https://github.com/ThorstenBrach/SRCI/wiki)**. It applies to the PLC library and to the clients generated from it, the function blocks, parameters and data types have the same names in C++:
+
+* [Architecture](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-Architecture), [RobotTask](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-RobotTask) and [behavior of the function blocks](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-FunctionBlockBehavior)
+* [Profiles](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-Profiles), [operation modes](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-OperationModes), [positions and frames](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-PositionsAndFrames), [motion parameters](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-MotionParameters)
+* [Diagnostics](https://github.com/ThorstenBrach/SRCI/wiki/Concepts-Diagnostics) and the [TCP/IP bridge](https://github.com/ThorstenBrach/SRCI/wiki/Bridge-TcpIp)
+
+How to use the C++ API is described below and in the READMEs of the [examples](examples).
 
 # Software delivery
 
@@ -32,7 +43,7 @@ The library is delivered as source code and as ready-made packages. Building it 
 include(FetchContent)
 FetchContent_Declare(srci_client
     GIT_REPOSITORY https://github.com/ThorstenBrach/SRCI_CLIENT_CPP.git
-    GIT_TAG v1.5.8)
+    GIT_TAG v1.5.8.1)
 FetchContent_MakeAvailable(srci_client)
 
 target_link_libraries(my_program PRIVATE srci::client)

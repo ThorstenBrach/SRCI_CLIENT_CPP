@@ -47,12 +47,12 @@ BOOL MC_GroupInterruptFB::CheckFunctionSupported(::srci::AxesGroup& AxesGroup) {
 BOOL MC_GroupInterruptFB::CheckParameterChanged(::srci::AxesGroup& AxesGroup) {
     BOOL CheckParameterChanged = false;
     // Check ParCmd Size is > 0, because MemCmp does not work correctly with size = 0
-    if ((UDINT(sizeof(GroupInterruptParCmd)) == 0U) || (_stepCmd == 0)) {
+    if ((UDINT(0) == 0U) || (_stepCmd == 0)) {
         return CheckParameterChanged;
     }
 
     // compare memory
-    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(sizeof(GroupInterruptParCmd))) != RobotLibraryConstants::OK;
+    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(0)) != RobotLibraryConstants::OK;
 
     // check parameter valid ?
     _parameterValid = this->CheckParameterValid(AxesGroup);
@@ -125,7 +125,7 @@ DINT MC_GroupInterruptFB::OnExecRun(::srci::AxesGroup& AxesGroup) {
                     // set busy flag
                     Busy = true;
                     // Reset command outputs
-                    SysDepMemSet(adr(&OutCmd), 0, UDINT(sizeof(GroupInterruptOutCmd)));
+                    SysDepMemSet(adr(&OutCmd), 0, UDINT(0));
                     // apply command parameter
                     _parCmd = ParCmd;
                     // init parameter sequence

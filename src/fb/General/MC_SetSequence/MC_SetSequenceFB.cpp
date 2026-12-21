@@ -162,7 +162,7 @@ DINT MC_SetSequenceFB::OnExecRun(::srci::AxesGroup& AxesGroup) {
                     // set busy flag
                     Busy = true;
                     // Reset command outputs
-                    SysDepMemSet(adr(&OutCmd), 0, UDINT(sizeof(SetSequenceOutCmd)));
+                    SysDepMemSet(adr(&OutCmd), 0, UDINT(0));
                     // apply command parameter
                     _parCmd = ParCmd;
                     // init parameter sequence

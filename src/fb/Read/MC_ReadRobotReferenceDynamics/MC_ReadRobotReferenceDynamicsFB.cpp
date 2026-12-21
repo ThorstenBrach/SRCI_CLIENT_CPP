@@ -50,12 +50,12 @@ BOOL MC_ReadRobotReferenceDynamicsFB::CheckFunctionSupported(::srci::AxesGroup& 
 BOOL MC_ReadRobotReferenceDynamicsFB::CheckParameterChanged(::srci::AxesGroup& AxesGroup) {
     BOOL CheckParameterChanged = false;
     // Check ParCmd Size is > 0, because MemCmp does not work correctly with size = 0
-    if ((UDINT(sizeof(ReadRobotReferenceDynamicsParCmd)) == 0U) || (_stepCmd == 0)) {
+    if ((UDINT(0) == 0U) || (_stepCmd == 0)) {
         return CheckParameterChanged;
     }
 
     // compare memory
-    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(sizeof(ReadRobotReferenceDynamicsParCmd))) != RobotLibraryConstants::OK;
+    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(0)) != RobotLibraryConstants::OK;
 
     // check parameter valid ?
     _parameterValid = this->CheckParameterValid(AxesGroup);

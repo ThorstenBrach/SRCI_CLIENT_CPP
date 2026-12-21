@@ -46,12 +46,12 @@ BOOL MC_GroupResetFB::CheckFunctionSupported(::srci::AxesGroup& AxesGroup) {
 
 BOOL MC_GroupResetFB::CheckParameterChanged(::srci::AxesGroup& AxesGroup) {
     BOOL CheckParameterChanged = false;
-    if ((UDINT(sizeof(GroupResetParCmd)) == 0U) || (_stepCmd == 0)) {
+    if ((UDINT(0) == 0U) || (_stepCmd == 0)) {
         return CheckParameterChanged;
     }
 
     // compare memory
-    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(sizeof(GroupResetParCmd))) != RobotLibraryConstants::OK;
+    _parameterChanged = SysDepMemCmp(adr(&ParCmd), adr(&_parCmd), UDINT(0)) != RobotLibraryConstants::OK;
 
     // check parameter valid ?
     _parameterValid = this->CheckParameterValid(AxesGroup);
@@ -121,7 +121,7 @@ DINT MC_GroupResetFB::OnExecRun(::srci::AxesGroup& AxesGroup) {
                     // set busy flag
                     Busy = true;
                     // Reset command outputs
-                    SysDepMemSet(adr(&OutCmd), 0, UDINT(sizeof(GroupResetOutCmd)));
+                    SysDepMemSet(adr(&OutCmd), 0, UDINT(0));
                     // apply command parameter
                     _parCmd = ParCmd;
                     // init parameter sequence
