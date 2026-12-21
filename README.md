@@ -1,19 +1,19 @@
 # SRCI C++ Library
 C++ Library for the Standard Robot Command Interface
 
-This is an open source C++ inplementation, based on the on SRCI specification V1.3 (March 2023).
+This is an open source C++ implementation, based on the SRCI specification V1.5.9 (December 2024).
 
 More information about SRCI : https://www.profibus.com/technologies/robotics-srci
 
 
 # Status
-The development is planned, but not yet started...
+The development has started; there is no release yet.
 
 # Software delivery:
 Not yet defined.
 
 # License
-The library is licensed under the GPL-3.0 license.
+The library is licensed under the [MIT License](LICENSE).
 
 # Disclaimer and Delimitation
 
