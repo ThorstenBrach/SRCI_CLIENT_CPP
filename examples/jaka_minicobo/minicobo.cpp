@@ -403,6 +403,19 @@ void stop_robot(SrciClient& client, MC_EnableRobotFB& enable) {
     }
 }
 
+/// The target of the move is calculated from the position read before the robot was switched on. Some controllers
+/// report only zeros without power: then the target would be far away, so the position is read again.
+void check_position(SrciClient& client, const RobotJointPosition& before) {
+    RobotJointPosition a = before;
+    RobotJointPosition b = read_position(client).ActualJointPosition;
+    show("position with power on", text(b));
+    for (int j = 1; j <= 6; ++j) {
+        if (!(std::abs(joint(a, j) - joint(b, j)) <= 0.5F)) {
+            throw std::runtime_error(format("J%d: position %.2f before and %.2f after switching on - no motion", j, joint(a, j), joint(b, j)));
+        }
+    }
+}
+
 void move_relative(SrciClient& client, const Arguments& args) {
     const auto limits = read_limits(client);
     const RobotJointPosition start = show_position(client);
@@ -437,6 +450,7 @@ void move_relative(SrciClient& client, const Arguments& args) {
     show("EnableRobot", "enabled");
     const CtrlC ctrl_c;
     try {
+        check_position(client, start);
         set_override(client, args.override_);
         move_joints(client, enable, target, args.velocity, manual);
         show("reached", text(read_position(client).ActualJointPosition));
