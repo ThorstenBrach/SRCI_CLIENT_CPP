@@ -7,7 +7,7 @@ The version is the version of the PLC library the client is generated from (1.5.
 V1.5.8.0, profile V1.5, specification V1.5.9); releases of the C++ part only count a fourth digit
 (1.5.8.1, ...).
 
-## [Unreleased]
+## [1.5.8] - 2026-12-21
 
 First version of the C++ client, generated from the PLC library 1.5.8.0.
 

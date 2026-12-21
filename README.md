@@ -18,7 +18,7 @@ More information about SRCI :
 
 # Status
 
-There is no release yet. All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
+First release: **1.5.8**. All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
 
 The C++ client was **tested with a real robot** for the first time on 2026-12-21: a JAKA MiniCobo (firmware 3.3.15) over the TwinCAT TCP/IP bridge, reading data and slow linear and joint moves ([results](examples/jaka_minicobo/README.md#5-results-with-the-jaka-minicobo)). More tests with robots and further optimizations are required before practical use.
 
@@ -32,7 +32,7 @@ The library is delivered as source code and as ready-made packages. Building it 
 include(FetchContent)
 FetchContent_Declare(srci_client
     GIT_REPOSITORY https://github.com/ThorstenBrach/SRCI_CLIENT_CPP.git
-    GIT_TAG main)
+    GIT_TAG v1.5.8)
 FetchContent_MakeAvailable(srci_client)
 
 target_link_libraries(my_program PRIVATE srci::client)
@@ -49,7 +49,7 @@ cmake --build build --config Release --parallel
 
 `cmake --install build --prefix <folder>` installs the library for `find_package(srci_client)`.
 
-**Ready-made packages** are attached to every [release](https://github.com/ThorstenBrach/SRCI_CLIENT_CPP/releases) (from the first release on). They contain the headers, a static and a shared library and the CMake configuration:
+**Ready-made packages** are attached to every [release](https://github.com/ThorstenBrach/SRCI_CLIENT_CPP/releases). They contain the headers, a static and a shared library and the CMake configuration:
 
 | Package | Compiler | Content |
 |---|---|---|
