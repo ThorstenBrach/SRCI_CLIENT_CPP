@@ -31,7 +31,7 @@ project link `srci::client` (see the main README):
 #include "srci/api.hpp"  // RobotProgram, SrciClient, transports
 #include "srci/fb.hpp"   // all function blocks
 
-std::printf("%s\n", srci::CLIENT_VERSION);  // 1.5.8.1
+std::printf("%s\n", srci::CLIENT_VERSION);  // 1.5.8
 ```
 
 ## 2. How the library works

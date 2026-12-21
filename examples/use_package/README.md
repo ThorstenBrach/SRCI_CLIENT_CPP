@@ -9,11 +9,11 @@ The program connects to the robot controller and reads the robot data and the po
 
 ## Build and run
 
-1. Download the package for your platform and unpack it, e.g. to `C:\srci_client-1.5.8.1-win-x64`.
+1. Download the package for your platform and unpack it, e.g. to `C:\srci_client-1.5.8-win-x64`.
 2. In this folder:
 
    ```bash
-   cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/srci_client-1.5.8.1-win-x64
+   cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/srci_client-1.5.8-win-x64
    cmake --build build --config Release
    ```
 
@@ -27,7 +27,7 @@ The program connects to the robot controller and reads the robot data and the po
 Output (simulated robot controller):
 
 ```
-srci_client 1.5.8.1, 127.0.0.1:5000, 256 byte
+srci_client 1.5.8, 127.0.0.1:5000, 256 byte
 robot:  SRCI_PY SimRobot, firmware 1.0.0
 joints: 0.00 0.00 0.00 0.00 0.00 0.00
 done
