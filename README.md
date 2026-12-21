@@ -20,7 +20,7 @@ More information about SRCI :
 
 There is no release yet. All function blocks and functions of the PLC library 1.5.8.0 are available. They are compared automatically with the Python client: for the recorded tests of the Python client, the outputs, logs and telegrams of the C++ client must be identical. The examples run against a simulated robot controller.
 
-The C++ client has only had a **first short test with a real robot** (JAKA MiniCobo: reading data, some slow linear and joint moves). More tests with robots and further optimizations are required before practical use.
+The C++ client was **tested with a real robot** for the first time on 2026-12-21: a JAKA MiniCobo (firmware 3.3.15) over the TwinCAT TCP/IP bridge, reading data and slow linear and joint moves ([results](examples/jaka_minicobo/README.md#5-results-with-the-jaka-minicobo)). More tests with robots and further optimizations are required before practical use.
 
 # Software delivery
 
@@ -133,7 +133,7 @@ On Windows include the headers of the library before `windows.h` (or define `NOG
 * [examples/quickstart/quickstart.cpp](examples/quickstart/quickstart.cpp) – the compact template for users: initialize, switch on the robot, joint moves, a linear rectangle with blended corners, switch off.
 * [examples/use_package](examples/use_package) – an independent project that uses the ready-made package with the DLL / `.so`, as a start for your own program ([README](examples/use_package/README.md)).
 * [examples/core_profile](examples/core_profile) – executes every function of the profile "Core" and explains the library step by step ([README](examples/core_profile/README.md)).
-* [examples/jaka_minicobo](examples/jaka_minicobo) – first steps with a real robot behind the TwinCAT PLC gateway: read everything without motion (`info`), move one joint a few degrees and back (`move`), probe the supported TurnMode / ConfigMode / BlendingModes (`blending`).
+* [examples/jaka_minicobo](examples/jaka_minicobo) – first steps with a real robot behind the TwinCAT PLC gateway: read everything without motion (`info`), move one joint a few degrees and back (`move`), linear and joint moves around the current position (`tour`), probe the supported TurnMode / ConfigMode / BlendingModes (`blending`).
 
 # How it talks to the robot
 

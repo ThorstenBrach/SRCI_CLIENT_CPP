@@ -1,15 +1,16 @@
 # Example: first steps with a JAKA MiniCobo behind a TwinCAT PLC gateway
 
-[`minicobo.cpp`](minicobo.cpp) connects to a real robot over the PLC gateway and has three commands:
+[`minicobo.cpp`](minicobo.cpp) connects to a real robot over the PLC gateway and has four commands:
 
 - `info`: initialize and read everything that does not move the robot
 - `move`: enable the robot and move **one** joint by a few degrees relative to its current
   position, then back
+- `tour`: eleven linear and joint moves around the current position
 - `blending`: probe which TurnMode / ConfigMode and BlendingModes the robot accepts (tiny moves)
 
 > The same example of the [Python client](https://github.com/ThorstenBrach/SRCI_CLIENT_PY) was used with the
-> JAKA MiniCobo. This C++ version ran `info`, `move` and `tour` (T1 external) on the robot, firmware 3.3.15; `blending` only with Python. Start with
-> `info`, which does not move the robot.
+> JAKA MiniCobo. This C++ version was tested on the robot as well (2026-12-21, firmware 3.3.15): `info`, `move` and `tour`
+> in T1 external. `blending` has only run with the Python client there. Start with `info`, which does not move the robot.
 
 ```
 PC (C++, srci)  --TCP 192.168.2.10:5000-->  TwinCAT PLC (FB_SrciTcpIpBridge)  --PROFINET-->  JAKA MiniCobo (SRCI)
@@ -23,7 +24,7 @@ The PLC only forwards the telegrams (256 bytes in, 256 bytes out, lockstep); the
 The JAKA MiniCobo supports only the profile **Core**, so the example uses only Core functions:
 the RobotTask (ReadRobotData, ExchangeConfiguration, ReadMessages), GroupReset, EnableRobot,
 ChangeSpeedOverride, ReadRobotSWLimits, ReadActualPosition, MoveAxesAbsolute, MoveLinearAbsolute
-(`blending`), GroupStop and GroupContinue. The synchronization of user data stays off (it would need
+(`tour`, `blending`), GroupStop and GroupContinue. The synchronization of user data stays off (it would need
 e.g. ReadWorkArea, which is not Core). `info` shows which Core functions the robot reports in
 `RCSupportedFunctions`.
 
