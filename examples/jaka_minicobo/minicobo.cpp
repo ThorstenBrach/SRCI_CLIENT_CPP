@@ -1,0 +1,676 @@
+// First steps with a JAKA MiniCobo behind a TwinCAT PLC gateway (TCP/IP <-> PROFINET).
+//
+//     minicobo info
+//         connect, initialize, show robot data, configuration, SW limits, position and messages.
+//         The robot is not enabled and does not move.
+//     minicobo move --joint 6 --delta 5
+//         enable the robot, move ONE joint by a few degrees relative to its current position (slow: override
+//         and velocity in %), move back, disable. THE ROBOT MOVES.
+//     minicobo blending
+//         which TurnMode / ConfigMode and blending modes the RC accepts (tiny moves: 1 mm up / J6 +0.5 deg
+//         and back). THE ROBOT MOVES.
+//
+// move and blending ask for confirmation unless --yes is given. Gateway: 192.168.2.10:5000, 256 bytes per
+// direction (--host, --port, --length). Options: minicobo --help, explained in README.md next to this file.
+//
+// SPDX-License-Identifier: MIT
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "srci/api.hpp"
+#include "srci/fb.hpp"
+
+using namespace srci;
+
+namespace {
+
+// ---------------------------------------------------------------------------- configuration
+
+constexpr REAL MAX_DELTA = 30.0F;  // [deg] largest relative move this example accepts
+
+struct Arguments {
+    std::string command;
+    std::string host = "192.168.2.10";  // TwinCAT PLC (FB_SrciTcpIpBridge)
+    int port = 5000;
+    int length = 256;  // bytes per direction = PROFINET module size of the robot
+    int joint = 6;
+    double delta = 5.0;      // [deg]
+    double override_ = 10;   // [%]
+    double velocity = 10.0;  // [%], -1 = default dynamics of the RC
+    int lifesign_ms = 500;   // the JAKA sends no LifeSign for ~200 ms while it switches the drives off
+    double timeout = 15.0;   // [s] for the initialization
+    bool yes = false;
+    bool debug = false;
+    bool trace_all = false;
+    bool no_log = false;
+    std::string log;
+};
+
+// ---------------------------------------------------------------------------- output
+
+void section(const std::string& title) {
+    const std::size_t rest = title.size() < 70 ? 70 - title.size() : 0;
+    std::printf("\n=== %s %s\n", title.c_str(), std::string(rest, '=').c_str());
+}
+
+template <typename... Args>
+std::string format(const char* text, Args... args) {
+    char line[512];
+    std::snprintf(line, sizeof(line), text, args...);
+    return line;
+}
+
+void show(const std::string& name, const std::string& value) { std::printf("  %-34s %s\n", name.c_str(), value.c_str()); }
+void show(const std::string& name, int value) { show(name, std::to_string(value)); }
+
+REAL& joint(RobotJointPosition& p, int j) {
+    REAL* const joints[] = {&p.J1, &p.J2, &p.J3, &p.J4, &p.J5, &p.J6};
+    return *joints[j - 1];
+}
+
+std::string text(const RobotJointPosition& p) {
+    return format("J1=%8.2f  J2=%8.2f  J3=%8.2f  J4=%8.2f  J5=%8.2f  J6=%8.2f", p.J1, p.J2, p.J3, p.J4, p.J5, p.J6);
+}
+
+/// Log file: system log of all function blocks, messages and telegrams (hex).
+class LogFile : public IMessageLogger {
+public:
+    LogFile(const std::string& path, bool console) : _file(path.empty() ? nullptr : std::fopen(path.c_str(), "w")), _console(console) {
+        if (!path.empty() && _file == nullptr) throw std::runtime_error("cannot write " + path);
+    }
+    ~LogFile() override {
+        if (_file != nullptr) std::fclose(_file);
+    }
+    LogFile(const LogFile&) = delete;
+    LogFile& operator=(const LogFile&) = delete;
+
+    void AddMessageLog(const AlarmMessage& message) override { write("message", message.MessageText.c_str()); }
+    void AddSystemLog(const STRING<255>& line) override { write("plc", line.c_str()); }
+    void write(const char* source, const std::string& line) {
+        const std::chrono::duration<double> time = std::chrono::steady_clock::now() - _start;
+        if (_file != nullptr) std::fprintf(_file, "%9.3f %-9s %s\n", time.count(), source, line.c_str());
+        if (_console) std::printf("%-9s %s\n", source, line.c_str());
+    }
+
+private:
+    std::FILE* _file;
+    const bool _console;
+    const std::chrono::steady_clock::time_point _start = std::chrono::steady_clock::now();
+};
+
+/// TCP transport that logs the telegrams: the first 50 exchanges, then every change of the header
+/// (TelegramState, Control) and every 100th exchange; all of them with --trace-all.
+class TracedTransport : public TcpTransport {
+public:
+    TracedTransport(const Arguments& args, LogFile& log)
+        : TcpTransport(args.host, args.port, static_cast<std::size_t>(args.length), static_cast<std::size_t>(args.length)),
+          _log(log),
+          _all(args.trace_all) {}
+
+protected:
+    void do_exchange(const std::uint8_t* out, std::uint8_t* in) override {
+        try {
+            TcpTransport::do_exchange(out, in);
+        } catch (const TransportError& e) {
+            if (_last_error != e.what()) _log.write("transport", e.what());
+            _last_error = e.what();
+            throw;
+        }
+        _last_error.clear();
+        ++_count;
+        const int header = out[6] * 256 + in[3];  // AxesGroupID/Control PLC -> RC, TelegramState RC -> PLC
+        if (_all || _count <= 50 || header != _header || _count % 100 == 0) {
+            _log.write("telegram", "#" + std::to_string(_count) + " PLC->RC" + hex(out, send_size));
+            _log.write("telegram", "#" + std::to_string(_count) + " RC->PLC" + hex(in, recv_size));
+        }
+        _header = header;
+    }
+
+private:
+    static std::string hex(const std::uint8_t* data, std::size_t size) {
+        std::string line;
+        for (std::size_t i = 0; i < size; ++i) line += format(" %02x", static_cast<unsigned>(data[i]));
+        return line;
+    }
+
+    LogFile& _log;
+    const bool _all;
+    std::string _last_error;
+    int _count = 0;
+    int _header = -1;
+};
+
+// ---------------------------------------------------------------------------- connection
+
+/// Why the RobotTask is not initialized: the TelegramState and the hints for the usual causes.
+void diagnose_initialization(SrciClient& client) {
+    const std::string error = client.communication_error();
+    std::printf("  not initialized - diagnosis:\n");
+    client.call([&] {
+        const auto& program = client.program();
+        show("RobotTask ErrorID", format("16#%04X %s", static_cast<unsigned>(program.robot_task.ErrorID),
+                                         program.robot_task.ErrorAddTxt.c_str()));
+        show("TelegramState (RC)", static_cast<int>(program.axes_group.Cyclic.RobToPlc.TelegramState));
+    });
+    show("transport", error.empty() ? "ok" : error);
+    std::printf(
+        "  hints: TelegramState 0 -> the PLC answers, but the robot sends nothing over PROFINET\n"
+        "         (device in data exchange? RobotInData linked to the SRCI input module? SRCI active?)\n"
+        "         TelegramState 163 -> --length must match the PROFINET module of the robot\n");
+}
+
+void initialize(SrciClient& client, double timeout) {
+    section("Connect and initialize");
+    const auto started = std::chrono::steady_clock::now();
+    try {
+        client.wait_initialized(timeout);
+    } catch (const SrciError&) {
+        diagnose_initialization(client);
+        throw;
+    }
+    const std::chrono::duration<double> time = std::chrono::steady_clock::now() - started;
+    client.call([&] {
+        const auto& cyclic = client.program().axes_group.Cyclic.RobToPlc;
+        show("TelegramState", static_cast<int>(cyclic.TelegramState));
+        show("SRCI version RC", format("%d.%d", cyclic.SRCIVersion.MajorVersion, cyclic.SRCIVersion.MinorVersion));
+    });
+    show("time until initialized [s]", format("%.2f", time.count()));
+}
+
+// ---------------------------------------------------------------------------- info
+
+/// Functions of the profile "Core" in RCSupportedFunctions (spec table 5-2; CreateServerLog, ReadServerLog,
+/// CreateClientLog and ReadClientLog have no bit).
+void show_supported_functions(const RCSupportedFunctions& f) {
+#define FUNCTION(name) {#name, f.name}
+    const std::vector<std::pair<const char*, bool>> core = {
+        FUNCTION(ReadRobotData), FUNCTION(EnableRobot), FUNCTION(GroupReset), FUNCTION(ReadActualPosition),
+        FUNCTION(ReadActualPositionCyclic), FUNCTION(ExchangeConfiguration), FUNCTION(SetSequence),
+        FUNCTION(ChangeSpeedOverride), FUNCTION(ReadMessages), FUNCTION(ReadRobotReferenceDynamics),
+        FUNCTION(WriteFrameData), FUNCTION(WriteToolData), FUNCTION(WriteLoadData),
+        FUNCTION(WriteRobotReferenceDynamics), FUNCTION(WriteRobotDefaultDynamics),
+        FUNCTION(ReadRobotDefaultDynamics), FUNCTION(ReadFrameData), FUNCTION(ReadToolData), FUNCTION(ReadLoadData),
+        FUNCTION(ReadRobotSWLimits), FUNCTION(GroupJog), FUNCTION(MoveLinearAbsolute), FUNCTION(MoveDirectAbsolute),
+        FUNCTION(MoveAxesAbsolute), FUNCTION(GroupStop), FUNCTION(GroupContinue), FUNCTION(GroupInterrupt),
+        FUNCTION(ReturnToPrimary)};
+#undef FUNCTION
+    int supported = 0;
+    std::string missing;
+    for (const auto& [name, value] : core) {
+        supported += value ? 1 : 0;
+        if (!value) missing += std::string(missing.empty() ? "" : ", ") + name;
+    }
+    show("Core functions supported", format("%d of %d", supported, static_cast<int>(core.size())));
+    if (!missing.empty()) show("Core functions missing", missing);
+}
+
+void show_robot(SrciClient& client) {
+    client.call([&] {
+        section("Robot data (ReadRobotData, read by the RobotTask)");
+        const auto& state = client.program().axes_group.State;
+        const auto& robot = state.RobotData;
+        show("RCManufacturer", robot.RCManufacturer.c_str());
+        show("RCOrderID", robot.RCOrderID.c_str());
+        show("RCSerialNumber", robot.RCSerialNumber.c_str());
+        show("RASerialNumber", robot.RASerialNumber.c_str());
+        show("RCFirmwareVersion", robot.RCFirmwareVersion.c_str());
+        show("InterpreterCycleTime [ms]", static_cast<int>(robot.InterpreterCycleTime));
+        show_supported_functions(robot.RCSupportedFunctions);
+
+        section("Configuration (ExchangeConfiguration)");
+        show("HighestToolIndex", static_cast<int>(state.ConfigurationData.HighestToolIndex));
+        show("HighestFrameIndex", static_cast<int>(state.ConfigurationData.HighestFrameIndex));
+        show("HighestLoadIndex", static_cast<int>(state.ConfigurationData.HighestLoadIndex));
+    });
+}
+
+/// Lower and upper limit of J1..J6.
+std::vector<std::pair<REAL, REAL>> read_limits(SrciClient& client) {
+    section("Software limits (ReadRobotSWLimits)");
+    MC_ReadRobotSWLimitsFB read;
+    client.execute(read);
+    const auto& l = read.OutCmd.LimitValues;
+    std::vector<std::pair<REAL, REAL>> limits = {{l.J1LowerLimit, l.J1UpperLimit}, {l.J2LowerLimit, l.J2UpperLimit},
+                                                 {l.J3LowerLimit, l.J3UpperLimit}, {l.J4LowerLimit, l.J4UpperLimit},
+                                                 {l.J5LowerLimit, l.J5UpperLimit}, {l.J6LowerLimit, l.J6UpperLimit}};
+    for (std::size_t j = 0; j < limits.size(); ++j) {
+        show(format("J%d [deg]", static_cast<int>(j + 1)), format("%8.2f .. %8.2f", limits[j].first, limits[j].second));
+    }
+    return limits;
+}
+
+ReadActualPositionOutCmd read_position(SrciClient& client) {
+    MC_ReadActualPositionFB read;
+    client.execute(read);
+    return read.OutCmd;
+}
+
+RobotJointPosition show_position(SrciClient& client) {
+    section("Actual position (ReadActualPosition, tool 0 / frame 0)");
+    const auto position = read_position(client);
+    const auto& c = position.ActualCartesianPosition;
+    show("joints [deg]", text(position.ActualJointPosition));
+    show("cartesian [mm/deg]", format("X=%8.2f  Y=%8.2f  Z=%8.2f  Rx=%8.2f  Ry=%8.2f  Rz=%8.2f", c.X, c.Y, c.Z, c.Rx, c.Ry, c.Rz));
+    return position.ActualJointPosition;
+}
+
+void show_messages(SrciClient& client) {
+    section("Messages of the robot controller and the client");
+    client.call([&] {
+        int count = 0;
+        for (const auto& m : client.program().message_log.data) {  // newest first
+            if (m.MessageCode == 0 || ++count > 10) continue;
+            show(format("severity %d, 16#%04X", static_cast<int>(m.Severity), static_cast<unsigned>(m.MessageCode)),
+                 m.MessageText.c_str());
+        }
+        if (count == 0) show("messages", "none");
+    });
+}
+
+void show_statistics(const TransportStatistics& s) {
+    section("Transport");
+    show("exchanges", std::to_string(s.exchanges));
+    show("connections / timeouts", std::to_string(s.connects) + " / " + std::to_string(s.timeouts));
+    show("round trip last / max [ms]", format("%.1f / %.1f", s.last_rtt * 1000, s.max_rtt * 1000));
+}
+
+// ---------------------------------------------------------------------------- move
+
+bool confirm(const char* question) {
+    std::printf("\n%s [yes/no] ", question);
+    std::string answer;
+    std::getline(std::cin, answer);
+    return answer == "y" || answer == "yes";
+}
+
+void set_override(SrciClient& client, double percent) {
+    MC_ChangeSpeedOverrideFB block;
+    block.ParCmd.Override = static_cast<UINT>(percent);
+    client.execute(block);
+}
+
+volatile std::sig_atomic_t interrupted = 0;
+
+/// Ctrl+C while the robot is switched on: the program stops the robot (GroupStop) and switches it off.
+/// A second Ctrl+C ends the program at once; the robot controller then detects the missing LifeSign.
+class CtrlC {
+public:
+    CtrlC() {
+        interrupted = 0;
+        std::signal(SIGINT, [](int) {
+            interrupted = 1;
+            std::signal(SIGINT, SIG_DFL);
+        });
+    }
+    ~CtrlC() { std::signal(SIGINT, SIG_DFL); }
+    CtrlC(const CtrlC&) = delete;
+    CtrlC& operator=(const CtrlC&) = delete;
+
+    static void check() {
+        if (interrupted != 0) throw std::runtime_error("cancelled with Ctrl+C");
+    }
+};
+
+void move_joints(SrciClient& client, const RobotJointPosition& target, double velocity) {
+    auto& move = client.create<MC_MoveAxesAbsoluteFB>();
+    move.ParCmd.JointPosition = target;
+    // optional parameter: % of the reference velocity, -1 = default dynamics of the RC. Acceleration and
+    // deceleration stay at the default: not every RC supports them (16#8E03).
+    move.ParCmd.VelocityRate = static_cast<REAL>(velocity);
+    client.start(move);
+    client.run_until(
+        [&] {
+            CtrlC::check();
+            return move.Done || move.Error || move.CommandAborted;
+        },
+        60.0, "move");
+    client.wait_done(move);
+}
+
+/// Stops the robot after an error; the error itself is reported by the caller.
+void stop_robot(SrciClient& client) {
+    std::printf("\n  stopping the robot (GroupStop)\n");
+    try {
+        client.execute<MC_GroupStopFB>(5.0, false);
+    } catch (const SrciError&) {
+    }
+}
+
+void move_relative(SrciClient& client, const Arguments& args) {
+    const auto limits = read_limits(client);
+    const RobotJointPosition start = show_position(client);
+    RobotJointPosition target = start;
+    joint(target, args.joint) += static_cast<REAL>(args.delta);
+    const REAL angle = joint(target, args.joint);
+    const auto [lower, upper] = limits[static_cast<std::size_t>(args.joint - 1)];
+    if (!(lower < angle && angle < upper)) {
+        throw std::runtime_error(format("J%d target %.2f outside the SW limits %.2f .. %.2f", args.joint, angle, lower, upper));
+    }
+
+    section("Move");
+    show("joint", format("J%d", args.joint));
+    show("start -> target [deg]", format("%.2f -> %.2f -> back", angle - args.delta, angle));
+    show("override / velocity [%]", format("%.0f / %.1f", args.override_, args.velocity));
+    if (!args.yes && !confirm("THE ROBOT WILL MOVE. Is the working area clear?")) {
+        std::printf("  cancelled\n");
+        return;
+    }
+    client.execute<MC_GroupResetFB>();
+    auto& enable = client.create<MC_EnableRobotFB>();
+    client.enable(enable);
+    show("EnableRobot", "enabled");
+    const CtrlC ctrl_c;
+    try {
+        set_override(client, args.override_);
+        move_joints(client, target, args.velocity);
+        show("reached", text(read_position(client).ActualJointPosition));
+        move_joints(client, start, args.velocity);
+        show("back at start", text(read_position(client).ActualJointPosition));
+    } catch (...) {
+        stop_robot(client);
+        client.disable(enable);
+        throw;
+    }
+    client.disable(enable);
+    show("EnableRobot", "disabled");
+}
+
+// ---------------------------------------------------------------------------- blending
+
+struct Probe {
+    const char* name;
+    BlendingMode mode;
+    REAL parameter[2];
+};
+// blending modes of spec table 6-9 with a typical parameter
+const Probe EXACT_STOP = {"EXACT_STOP", BlendingMode::EXACT_STOP, {0.0F, 0.0F}};
+const Probe BLENDING_PROBES[] = {
+    {"DEFINED_VELOCITY", BlendingMode::DEFINED_VELOCITY, {50.0F, 0.0F}},          // velocity at the corner [%]
+    {"CORNER_DISTANCE", BlendingMode::CORNER_DISTANCE, {5.0F, 0.0F}},             // radius [mm]
+    {"MAX_CORNER_DEVIATION", BlendingMode::MAX_CORNER_DEVIATION, {2.0F, 0.0F}},   // deviation [mm]
+    {"CORNER_DISTANCE_2R", BlendingMode::CORNER_DISTANCE_2R, {5.0F, 5.0F}},       // radius before / after [mm]
+    {"RAMP_OVERLAP", BlendingMode::RAMP_OVERLAP, {50.0F, 0.0F}},                  // overlap of the ramps [%]
+    {"CORNER_DISTANCE_1R", BlendingMode::CORNER_DISTANCE_1R, {5.0F, 0.0F}},       // radius [mm]
+};
+
+struct Combination {
+    std::string name;
+    TurnMode turn;
+    INT config;  // 0 USE_CONFIG, 1 SAME, 2 FREE for shoulder, elbow and wrist
+};
+
+const char* reason(WORD error_id) {
+    switch (error_id) {
+        case 0x8E05: return " (BlendingMode not supported)";
+        case 0x8E09: return " (ConfigMode not supported)";
+        case 0x8E10: return " (TurnMode not supported)";
+        case 0x8E19: return " (ConfigModes must be identical)";
+        default: return "";
+    }
+}
+
+/// Runs first (the probe) and back (EXACT_STOP); "accepted" or the reason why the RC refused the probe.
+template <typename Move>
+std::string run_pair(SrciClient& client, Move& first, Move& back) {
+    // 1. the probe move alone: a rejected command answers with ERROR at once; an accepted one with blending
+    //    may wait (BUFFERED) for its successor
+    WORD error_id = 0;
+    client.start(first);
+    try {
+        client.run_until(
+            [&] {
+                if (first.Error) error_id = first.ErrorID;
+                return first.Error || first.Done || first.Active || first.CommandAborted;
+            },
+            2.0, "probe move");
+    } catch (const WaitTimeoutError&) {
+    }
+    if (error_id != 0) {
+        client.wait_done(first, 5.0, false);
+        return format("rejected 16#%04X", static_cast<unsigned>(error_id)) + reason(error_id);
+    }
+    // 2. accepted (or still waiting): the move back
+    client.start(back);
+    std::string result = "accepted";
+    try {
+        client.wait_done(first, 15.0);
+    } catch (const CommandError& e) {
+        result = format("rejected 16#%04X", static_cast<unsigned>(e.error_id)) + reason(e.error_id);
+    } catch (const WaitTimeoutError&) {
+        result = "no answer within 15 s";
+    }
+    try {
+        client.wait_done(back, result == "accepted" ? 15.0 : 3.0);
+    } catch (const SrciError& e) {
+        if (result == "accepted") result = std::string("accepted, but the move back failed: ") + e.what();
+    }
+    return result;
+}
+
+/// A tiny move (1 mm up / J6 +0.5 deg) with the blending mode and an EXACT_STOP move back.
+std::string probe(SrciClient& client, bool linear, const Probe& p, const Combination& c) {
+    CtrlC::check();
+    const auto position = read_position(client);
+    if (linear) {
+        auto& first = client.create<MC_MoveLinearAbsoluteFB>();
+        auto& back = client.create<MC_MoveLinearAbsoluteFB>();
+        for (auto* move : {&first, &back}) {
+            move->ParCmd.Position = position.ActualCartesianPosition;
+            move->ParCmd.TurnMode = c.turn;
+            move->ParCmd.ConfigMode.Shoulder = static_cast<ArmConfigShoulder>(c.config);
+            move->ParCmd.ConfigMode.Elbow = static_cast<ArmConfigElbow>(c.config);
+            move->ParCmd.ConfigMode.Wrist = static_cast<ArmConfigWrist>(c.config);
+        }
+        first.ParCmd.Position.Z += 1.0F;
+        first.ParCmd.BlendingMode = p.mode;
+        first.ParCmd.BlendingParameter[0] = p.parameter[0];
+        first.ParCmd.BlendingParameter[1] = p.parameter[1];
+        return run_pair(client, first, back);
+    }
+    auto& first = client.create<MC_MoveAxesAbsoluteFB>();
+    auto& back = client.create<MC_MoveAxesAbsoluteFB>();
+    first.ParCmd.JointPosition = back.ParCmd.JointPosition = position.ActualJointPosition;
+    first.ParCmd.JointPosition.J6 += 0.5F;
+    first.ParCmd.BlendingMode = p.mode;
+    first.ParCmd.BlendingParameter[0] = p.parameter[0];
+    first.ParCmd.BlendingParameter[1] = p.parameter[1];
+    return run_pair(client, first, back);
+}
+
+/// After a failed probe: stop, robot off, GroupReset, robot on. The JAKA switches its drives off after a
+/// rejected command (EnableRobot goes to ERROR), so every probe starts from a freshly enabled robot.
+void restart(SrciClient& client, MC_EnableRobotFB& enable) {
+    const auto attempt = [](auto&& action) {
+        try {
+            action();
+        } catch (const SrciError&) {
+        }
+    };
+    attempt([&] { client.execute<MC_GroupResetFB>(5.0, false); });
+    attempt([&] { client.execute<MC_GroupStopFB>(5.0, false); });
+    bool paused = false;
+    client.call([&] { paused = client.program().axes_group.State.StatusRobotArm.PrimarySequencePaused; });
+    if (paused) attempt([&] { client.execute<MC_GroupContinueFB>(5.0, false); });
+    attempt([&] { client.disable(enable); });
+    attempt([&] { client.execute<MC_GroupResetFB>(5.0, false); });
+    client.enable(enable);
+}
+
+void probe_blending(SrciClient& client, const Arguments& args) {
+    section("TurnMode and blending modes");
+    if (!args.yes && !confirm("THE ROBOT WILL MOVE A LITTLE (1 mm / 0.5 deg). Is the working area clear?")) {
+        std::printf("  cancelled\n");
+        return;
+    }
+    client.execute<MC_GroupResetFB>();
+    auto& enable = client.create<MC_EnableRobotFB>();
+    client.enable(enable);
+    const CtrlC ctrl_c;
+    try {
+        set_override(client, args.override_);
+        // 1. TurnMode x ConfigMode of linear moves (without blending)
+        std::vector<Combination> accepted;
+        const std::pair<const char*, TurnMode> turns[] = {
+            {"USE_TURN_NUMBER", TurnMode::USE_TURN_NUMBER}, {"SAME", TurnMode::SAME}, {"FREE", TurnMode::FREE}};
+        const char* const configs[] = {"USE_CONFIG", "SAME", "FREE"};
+        for (const auto& [turn_name, turn] : turns) {
+            for (INT config = 0; config < 3; ++config) {
+                const Combination c{std::string("TurnMode ") + turn_name + ", ConfigMode " + configs[config], turn, config};
+                const std::string result = probe(client, true, EXACT_STOP, c);
+                show(c.name, result);
+                if (result == "accepted") {
+                    accepted.push_back(c);
+                } else {
+                    restart(client, enable);
+                }
+            }
+        }
+        // 2. blending modes: linear with the first working combination, joint moves
+        if (accepted.empty()) {
+            show("blending", "not tested - no TurnMode / ConfigMode works for MoveLinearAbsolute");
+        } else {
+            for (const Probe& p : BLENDING_PROBES) {
+                for (const bool linear : {true, false}) {
+                    const std::string result = probe(client, linear, p, accepted.front());
+                    show(std::string(p.name) + (linear ? " (linear)" : " (axes)"), result);
+                    if (result != "accepted") restart(client, enable);
+                }
+            }
+        }
+    } catch (...) {
+        stop_robot(client);
+        client.disable(enable);
+        throw;
+    }
+    client.disable(enable);
+}
+
+// ---------------------------------------------------------------------------- main
+
+int usage(const std::string& error = "") {
+    if (!error.empty()) std::printf("error: %s\n\n", error.c_str());
+    std::printf(
+        "usage: minicobo info | move | blending [options]\n"
+        "  --host 192.168.2.10  --port 5000   PLC gateway\n"
+        "  --length 256         telegram length [bytes] per direction\n"
+        "  --joint 6  --delta 5 move: joint and relative move [deg]\n"
+        "  --override 10        speed override [%%]\n"
+        "  --velocity 10        velocity rate [%%], -1 = default dynamics of the RC\n"
+        "  --lifesign-ms 500    LifeSign timeout\n"
+        "  --timeout 15         time for the initialization [s]\n"
+        "  --yes                move without asking\n"
+        "  --log FILE           log file (default minicobo_<date>_<time>.log), --no-log: none\n"
+        "  --trace-all          log file: every telegram (else only changes)\n"
+        "  --debug              show the log on the console as well\n");
+    return 2;
+}
+
+int run(const Arguments& args) {
+    LogFile log(args.log, args.debug);
+    TracedTransport transport(args, log);
+    try {
+        transport.connect();
+    } catch (const TransportConnectError& e) {
+        std::printf("\nERROR: %s\n  is the PLC running, FB_SrciTcpIpBridge enabled (Listening) and the port open in the firewall?\n",
+                    e.what());
+        return 1;
+    }
+    SrciClient client(transport);
+    auto& cfg = client.program().ParCfg;
+    // a PC is no real-time system: more margin than the 50 ms default before the RC considers the connection lost
+    cfg.Com.LifeSignTimeOut = static_cast<TIME>(args.lifesign_ms);
+    cfg.Rob.Parameter.MessageLevel = MessageLevel::WARNING;  // messages of the robot controller from WARNING on
+    client.program().external_logger = &log;
+    client.program().log_level = Severity::DEBUG;
+    int result = 0;
+    try {
+        initialize(client, args.timeout);
+        show_robot(client);
+        if (args.command == "info") {
+            read_limits(client);
+            show_position(client);
+        } else if (args.command == "move") {
+            move_relative(client, args);
+        } else {
+            probe_blending(client, args);
+        }
+    } catch (const std::exception& e) {
+        std::printf("\nERROR: %s\n", e.what());
+        result = 1;
+    }
+    show_messages(client);
+    client.close();  // stops the cycle thread; the RC detects the missing LifeSign
+    show_statistics(transport.statistics);
+    return result;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Arguments args;
+    if (argc > 1) args.command = argv[1];
+    if (args.command != "info" && args.command != "move" && args.command != "blending") return usage();
+    try {
+        for (int i = 2; i < argc; ++i) {
+            const std::string name = argv[i];
+            if (name == "--yes") {
+                args.yes = true;
+            } else if (name == "--debug") {
+                args.debug = true;
+            } else if (name == "--trace-all") {
+                args.trace_all = true;
+            } else if (name == "--no-log") {
+                args.no_log = true;
+            } else if (i + 1 >= argc) {
+                return usage("unknown option or missing value: " + name);
+            } else {
+                const std::string value = argv[++i];
+                if (name == "--host") args.host = value;
+                else if (name == "--port") args.port = std::stoi(value);
+                else if (name == "--length") args.length = std::stoi(value);
+                else if (name == "--joint") args.joint = std::stoi(value);
+                else if (name == "--delta") args.delta = std::stod(value);
+                else if (name == "--override") args.override_ = std::stod(value);
+                else if (name == "--velocity") args.velocity = std::stod(value);
+                else if (name == "--lifesign-ms") args.lifesign_ms = std::stoi(value);
+                else if (name == "--timeout") args.timeout = std::stod(value);
+                else if (name == "--log") args.log = value;
+                else return usage("unknown option " + name);
+            }
+        }
+    } catch (const std::exception&) {
+        return usage("invalid number");
+    }
+    if (args.joint < 1 || args.joint > 6) return usage("--joint must be 1..6");
+    if (args.delta == 0 || !(std::abs(args.delta) <= MAX_DELTA)) return usage("--delta must be within -30..30 and not 0");
+    if (!(args.override_ >= 1 && args.override_ <= 100)) return usage("--override must be 1..100");
+    if (!((args.velocity > 0 && args.velocity <= 100) || args.velocity == -1)) return usage("--velocity must be 0 < x <= 100 or -1");
+    if (args.length < 64 || args.length > 1024) return usage("--length must be 64..1024");
+    if (args.no_log) {
+        args.log.clear();
+    } else if (args.log.empty()) {
+        const std::time_t now = std::time(nullptr);
+        char name[64];
+        std::strftime(name, sizeof(name), "minicobo_%Y%m%d_%H%M%S.log", std::localtime(&now));
+        args.log = name;
+    }
+    try {
+        std::printf("SRCI gateway %s:%d, telegrams %d byte%s%s\n", args.host.c_str(), args.port, args.length,
+                    args.log.empty() ? "" : ", log file ", args.log.c_str());
+        const int result = run(args);
+        std::printf("\n%s\n", result == 0 ? "done" : "FAILED");
+        return result;
+    } catch (const std::exception& e) {
+        std::printf("\nERROR: %s\n", e.what());
+        return 1;
+    }
+}

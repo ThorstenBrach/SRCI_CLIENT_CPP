@@ -1,0 +1,12 @@
+# build folders
+build*/
+out/
+CMakeUserPresets.json
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# log files of the examples (minicobo_<date>_<time>.log etc.)
+*.log

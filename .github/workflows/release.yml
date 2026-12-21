@@ -1,0 +1,42 @@
+name: release
+
+# A tag vX.Y.Z creates a GitHub release with the notes from CHANGELOG.md (the library is delivered as
+# source code). Before tagging: CLIENT_VERSION in include/srci/api.hpp and a section "## [X.Y.Z]" in
+# CHANGELOG.md. A version with a suffix (vX.Y.Z-rc1) is published as pre-release.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag = version of the library
+        run: |
+          version=$(sed -n 's/.*CLIENT_VERSION = "\(.*\)".*/\1/p' include/srci/api.hpp)
+          tag="${{ github.ref_name }}"
+          test "v$version" = "${tag%%-*}" || { echo "tag $tag != version $version"; exit 1; }
+      - name: Release notes from CHANGELOG.md
+        run: |
+          python3 - "${{ github.ref_name }}" > release-notes.md <<'EOF'
+          import re, sys
+          version = sys.argv[1].lstrip("v")
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          if not m:
+              sys.exit(f"no section ## [{version}] in CHANGELOG.md")
+          print(m.group(1).strip())
+          EOF
+      - name: Build
+        run: |
+          cmake -S . -B build
+          cmake --build build --parallel 4
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Release ${{ github.ref_name }}
+          body_path: release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}

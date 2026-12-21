@@ -1,0 +1,53 @@
+name: build
+
+# Builds the library and the examples with MSVC, GCC and Clang, installs the library and builds a small
+# program with it - on every push and pull request. The tests of the library run in the development
+# repository.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: MSVC, os: windows-latest, options: "" }
+          - { name: GCC, os: ubuntu-latest, options: "-DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release" }
+          - { name: Clang, os: ubuntu-latest, options: "-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S . -B build ${{ matrix.options }}
+      - run: cmake --build build --config Release --parallel 4
+      - name: Install the library and use it with find_package
+        run: |
+          cmake --install build --config Release --prefix "$PWD/build/install"
+          mkdir build/use
+          cat > build/use/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(use LANGUAGES CXX)
+          find_package(srci_client REQUIRED)
+          add_executable(use main.cpp)
+          target_link_libraries(use PRIVATE srci::client)
+          EOF
+          cat > build/use/main.cpp <<'EOF'
+          #include <cstdio>
+          #include <memory>
+          #include "srci/api.hpp"
+          int main() {
+              auto program = std::make_unique<srci::RobotProgram>(256, 256);
+              std::printf("srci_client %s, telegram %d byte\n", srci::CLIENT_VERSION, program->ParCfg.Com.TelegramLengthPlcToRob);
+          }
+          EOF
+          cmake -S build/use -B build/use/out ${{ matrix.options }} -DCMAKE_PREFIX_PATH="$PWD/build/install"
+          cmake --build build/use/out --config Release
+          if [ "$RUNNER_OS" = "Windows" ]; then build/use/out/Release/use.exe; else build/use/out/use; fi

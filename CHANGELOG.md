@@ -1,0 +1,23 @@
+# Change Log
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](http://keepachangelog.com/)
+and this project adheres to [Semantic Versioning](http://semver.org/).
+The version is the version of the PLC library the client is generated from (1.5.8 = RobotLibrary
+V1.5.8.0, profile V1.5, specification V1.5.9); releases of the C++ part only count a fourth digit
+(1.5.8.1, ...).
+
+## [Unreleased]
+
+First version of the C++ client, generated from the PLC library 1.5.8.0.
+
+### Added
+- All function blocks, data types and functions of the SRCI PLC library as C++17 classes, kept
+  identical to it (`srci/fb.hpp`). The structures have the memory layout of the PLC.
+- `srci::RobotProgram` (RobotTask + user data + function blocks) and `srci::SrciClient` (sequential
+  programs; the cycle runs in a background thread like a PLC task) in `srci/api.hpp`.
+- Transports in `srci/transport.hpp`: TCP/IP to a PLC gateway (lockstep, reconnect), loopback, base
+  class for own transports.
+- Library parameters as CMake variables (`-DSRCI_TOOL_MAX=20`, ...).
+- CMake target `srci::client`, installation with `find_package(srci_client)`.
+- Examples: quickstart, every function of the profile Core, JAKA MiniCobo.
