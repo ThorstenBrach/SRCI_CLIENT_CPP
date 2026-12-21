@@ -7,7 +7,9 @@ More information about SRCI : https://www.profibus.com/technologies/robotics-src
 
 
 # Status
-The development has started; there is no release yet.
+The development has started; there is no release yet. All function blocks and functions of the PLC library
+1.5.8.0 are generated and compile (C++17, tested with MSVC 2022). RobotTask, EnableRobot, ReadToolData and
+MoveLinearAbsolute are tested so far.
 
 # Software delivery:
 Not yet defined.

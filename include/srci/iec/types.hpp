@@ -49,6 +49,14 @@ struct STRING {
         for (; i < N && text[i] != '\0'; ++i) data[i] = text[i];
         std::memset(data + i, 0, N + 1 - i);
     }
+    template <typename I>
+    BYTE& operator[](I index) {  ///< text[0] is the first character, as on the PLC
+        return reinterpret_cast<BYTE&>(data[static_cast<std::size_t>(index)]);
+    }
+    template <typename I>
+    BYTE operator[](I index) const {
+        return static_cast<BYTE>(data[static_cast<std::size_t>(index)]);
+    }
     const char* c_str() const { return data; }
     std::size_t size() const {
         std::size_t i = 0;

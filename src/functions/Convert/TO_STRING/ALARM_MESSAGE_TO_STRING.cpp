@@ -1,0 +1,33 @@
+// SRCI Robot Library - C++ client: ALARM_MESSAGE_TO_STRING (ST source: Functions/Convert/TO_STRING/ALARM_MESSAGE_TO_STRING.st)
+// Generated from the PLC library by tools.st2cpp - DO NOT EDIT.
+// SPDX-License-Identifier: MIT
+#include "srci/axes_group.hpp"
+#include "srci/functions/Convert/TO_STRING/ALARM_MESSAGE_TO_STRING.hpp"
+#include "srci/functions/Convert/TO_STRING/MESSAGE_TYPE_TO_STRING.hpp"
+#include "srci/functions/Convert/TO_STRING/SEVERITY_TO_STRING.hpp"
+#include "srci/functions/String/StrReplace.hpp"
+
+namespace srci {
+
+STRING<255> ALARM_MESSAGE_TO_STRING(const AlarmMessage& Message) {
+    STRING<255> ALARM_MESSAGE_TO_STRING = STRING<255>();
+    // Carrage return and line feed
+    const STRING<80> CRLF = "\015\012";
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, DATE_TO_STRING(Message.Timestamp.SystemDate));
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, "-");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, TOD_TO_STRING(Message.Timestamp.SystemTime_));
+    ALARM_MESSAGE_TO_STRING = StrReplace(ALARM_MESSAGE_TO_STRING, "TOD#", "");
+    ALARM_MESSAGE_TO_STRING = StrReplace(ALARM_MESSAGE_TO_STRING, "D#", "");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, ":");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, MESSAGE_TYPE_TO_STRING(Message.MessageType, true));
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, ":");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, SEVERITY_TO_STRING(Message.Severity, true));
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, ":");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, INT_TO_STRING(Message.MessageCode));
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, ":");
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, Message.MessageText);
+    ALARM_MESSAGE_TO_STRING = CONCAT(ALARM_MESSAGE_TO_STRING, CRLF);
+    return ALARM_MESSAGE_TO_STRING;
+}
+
+}  // namespace srci
