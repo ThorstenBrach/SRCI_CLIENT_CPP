@@ -24,7 +24,7 @@ The C++ client has **not been tested with a real robot yet**. Tests with robots 
 
 # Software delivery
 
-The library is delivered as source code. It needs a C++17 compiler and CMake ≥ 3.16 and has no dependencies. It is developed with Visual Studio 2022; the workflow of this repository builds it with MSVC, GCC and Clang.
+The library is delivered as source code and as ready-made packages. Building it needs a C++17 compiler and CMake ≥ 3.16; there are no dependencies. It is developed with Visual Studio 2022; the workflow of this repository builds it with MSVC, GCC and Clang.
 
 **In your CMake project** (`FetchContent`, or the repository as submodule and `add_subdirectory`):
 
@@ -48,6 +48,20 @@ cmake --build build --config Release --parallel
 ```
 
 `cmake --install build --prefix <folder>` installs the library for `find_package(srci_client)`.
+
+**Ready-made packages** are attached to every [release](https://github.com/ThorstenBrach/SRCI_CLIENT_CPP/releases) (from the first release on). They contain the headers, a static and a shared library and the CMake configuration:
+
+| Package | Compiler | Content |
+|---|---|---|
+| `srci_client-<version>-win-x64.zip` | Visual Studio 2022 or newer, runtime `/MD` or `/MDd` | `.lib` and `.dll`, Release and Debug (file names with `d`) |
+| `srci_client-<version>-linux-x64.tar.gz` | GCC, Ubuntu 22.04 or newer | `.a` and `.so`, Release |
+
+```cmake
+find_package(srci_client REQUIRED)  # cmake -DCMAKE_PREFIX_PATH=<unpacked package>
+target_link_libraries(my_program PRIVATE srci::client)  # or srci::client_shared for the DLL / .so
+```
+
+With the shared library the `.dll` (folder `bin`) must be next to your program. The packages are built with the default library parameters and must not be used with other values, because these change the memory layout. For other parameters, compilers (e.g. MinGW) or platforms build the library from source as shown above.
 
 # Quick start
 

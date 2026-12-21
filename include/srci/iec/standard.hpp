@@ -19,13 +19,10 @@ public:
     }
 };
 
-inline Clock*& current_clock() {
-    static Clock system;
-    static Clock* clock = &system;
-    return clock;
-}
+/// Clock of all timers (src/api/clock.cpp: one clock for the program and the shared library).
+Clock* current_clock();
 /// Sets the clock of all timers. The clock must live as long as it is used.
-inline void set_clock(Clock& clock) { current_clock() = &clock; }
+void set_clock(Clock& clock);
 
 /// Rising edge: Q is TRUE for one call when CLK changes FALSE -> TRUE.
 struct R_TRIG {

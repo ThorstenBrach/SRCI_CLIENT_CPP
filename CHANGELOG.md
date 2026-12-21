@@ -19,5 +19,7 @@ First version of the C++ client, generated from the PLC library 1.5.8.0.
 - Transports in `srci/transport.hpp`: TCP/IP to a PLC gateway (lockstep, reconnect), loopback, base
   class for own transports.
 - Library parameters as CMake variables (`-DSRCI_TOOL_MAX=20`, ...).
-- CMake target `srci::client`, installation with `find_package(srci_client)`.
+- CMake target `srci::client`, installation with `find_package(srci_client)`; optionally also a shared
+  library `srci::client_shared` (`-DSRCI_BUILD_SHARED=ON`).
+- Packages for Windows x64 (MSVC) and Linux x64 (GCC) with every release (ThorstenBrach/SRCI_INTERNAL#59).
 - Examples: quickstart, every function of the profile Core, JAKA MiniCobo.

@@ -1,28 +1,81 @@
 name: release
 
-# A tag vX.Y.Z creates a GitHub release with the notes from CHANGELOG.md (the library is delivered as
-# source code). Before tagging: CLIENT_VERSION in include/srci/api.hpp and a section "## [X.Y.Z]" in
-# CHANGELOG.md. A version with a suffix (vX.Y.Z-rc1) is published as pre-release.
+# A tag vX.Y.Z builds the packages for Windows (MSVC, Release and Debug) and Linux (GCC) and creates a
+# GitHub release with them and the notes from CHANGELOG.md. Before tagging: CLIENT_VERSION in
+# include/srci/api.hpp and a section "## [X.Y.Z]" in CHANGELOG.md. A version with a suffix (vX.Y.Z-rc1) is
+# published as pre-release. Started by hand (Run workflow) it only builds the packages, as a test.
 on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
+  package:
+    name: ${{ matrix.platform }}
+    strategy:
+      matrix:
+        include:
+          - { platform: win-x64, os: windows-latest, configs: "Release Debug", format: zip }
+          # an older Ubuntu: the shared library needs at least the glibc of the build machine
+          - { platform: linux-x64, os: ubuntu-22.04, configs: "Release", format: tar.gz }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        run: |
+          version=$(sed -n 's/.*CLIENT_VERSION = "\(.*\)".*/\1/p' include/srci/api.hpp)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$version" = "${GITHUB_REF_NAME%%-*}" || { echo "tag $GITHUB_REF_NAME != version $version"; exit 1; }
+            version=${GITHUB_REF_NAME#v}
+          fi
+          echo "PACKAGE=srci_client-$version-${{ matrix.platform }}" >> "$GITHUB_ENV"
+      - name: Build and install
+        run: |
+          cmake -S . -B build -DSRCI_BUILD_SHARED=ON -DSRCI_BUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
+          for config in ${{ matrix.configs }}; do
+            cmake --build build --config $config --parallel 4
+            cmake --install build --config $config --prefix "$PWD/package/$PACKAGE"
+          done
+          cp LICENSE README.md CHANGELOG.md "package/$PACKAGE/"
+      - name: Use the package in a program
+        run: |
+          cmake -S .github/package_test -B build/use -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/package/$PACKAGE"
+          for config in ${{ matrix.configs }}; do
+            cmake --build build/use --config $config
+            ctest --test-dir build/use -C $config --output-on-failure
+          done
+      - name: Archive
+        run: |
+          cd package
+          if [ "${{ matrix.format }}" = zip ]; then
+            cmake -E tar cf "$PACKAGE.zip" --format=zip "$PACKAGE"
+          else
+            tar czf "$PACKAGE.tar.gz" "$PACKAGE"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: package/srci_client-*.${{ matrix.format }}
+          if-no-files-found: error
+
   release:
+    if: github.ref_type == 'tag'
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: Tag = version of the library
-        run: |
-          version=$(sed -n 's/.*CLIENT_VERSION = "\(.*\)".*/\1/p' include/srci/api.hpp)
-          tag="${{ github.ref_name }}"
-          test "v$version" = "${tag%%-*}" || { echo "tag $tag != version $version"; exit 1; }
       - name: Release notes from CHANGELOG.md
         run: |
-          python3 - "${{ github.ref_name }}" > release-notes.md <<'EOF'
+          python3 - "$GITHUB_REF_NAME" > release-notes.md <<'EOF'
           import re, sys
           version = sys.argv[1].lstrip("v")
           text = open("CHANGELOG.md", encoding="utf-8").read()
@@ -31,12 +84,14 @@ jobs:
               sys.exit(f"no section ## [{version}] in CHANGELOG.md")
           print(m.group(1).strip())
           EOF
-      - name: Build
-        run: |
-          cmake -S . -B build
-          cmake --build build --parallel 4
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
           name: Release ${{ github.ref_name }}
           body_path: release-notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
+          files: packages/*
+          fail_on_unmatched_files: true

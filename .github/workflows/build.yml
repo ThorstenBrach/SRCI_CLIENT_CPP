@@ -5,6 +5,7 @@ name: build
 # repository.
 on:
   push:
+    branches: ["**"]
   pull_request:
 
 permissions:
@@ -26,28 +27,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - run: cmake -S . -B build ${{ matrix.options }}
+      - run: cmake -S . -B build -DSRCI_BUILD_SHARED=ON ${{ matrix.options }}
       - run: cmake --build build --config Release --parallel 4
       - name: Install the library and use it with find_package
         run: |
           cmake --install build --config Release --prefix "$PWD/build/install"
-          mkdir build/use
-          cat > build/use/CMakeLists.txt <<'EOF'
-          cmake_minimum_required(VERSION 3.16)
-          project(use LANGUAGES CXX)
-          find_package(srci_client REQUIRED)
-          add_executable(use main.cpp)
-          target_link_libraries(use PRIVATE srci::client)
-          EOF
-          cat > build/use/main.cpp <<'EOF'
-          #include <cstdio>
-          #include <memory>
-          #include "srci/api.hpp"
-          int main() {
-              auto program = std::make_unique<srci::RobotProgram>(256, 256);
-              std::printf("srci_client %s, telegram %d byte\n", srci::CLIENT_VERSION, program->ParCfg.Com.TelegramLengthPlcToRob);
-          }
-          EOF
-          cmake -S build/use -B build/use/out ${{ matrix.options }} -DCMAKE_PREFIX_PATH="$PWD/build/install"
-          cmake --build build/use/out --config Release
-          if [ "$RUNNER_OS" = "Windows" ]; then build/use/out/Release/use.exe; else build/use/out/use; fi
+          cmake -S .github/package_test -B build/use ${{ matrix.options }} -DCMAKE_PREFIX_PATH="$PWD/build/install"
+          cmake --build build/use --config Release
+          ctest --test-dir build/use -C Release --output-on-failure
