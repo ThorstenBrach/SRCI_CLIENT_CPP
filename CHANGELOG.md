@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 The version is the version of the PLC library the client is generated from (1.5.8 = RobotLibrary
 V1.5.8.0, profile V1.5, specification V1.5.9).
 
+## [Unreleased]
+
+### Fixed
+- A deleted `MC_RobotTaskFB` (also `RobotProgram`, `SrciClient`) releases its telegram buffers. Before, a new one
+  could be refused with 16#8008 (`ERR_PERIPHERY_INVALID`) if its buffers got the same addresses.
+
 ## [1.5.8] - 2026-12-21
 
 First version of the C++ client, generated from the PLC library 1.5.8.0.

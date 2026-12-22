@@ -37,6 +37,8 @@ public:
     MC_RobotTaskFB() { MC_RobotTaskFB::FB_init(false, false); }
     MC_RobotTaskFB(const MC_RobotTaskFB&) = delete;
     MC_RobotTaskFB& operator=(const MC_RobotTaskFB&) = delete;
+    /// Releases the telegram buffers: another RobotTask can use their addresses (otherwise 16#8008)
+    ~MC_RobotTaskFB() override;
 
     // VAR_INPUT
     // Set TRUE (default) to initialize the interface

@@ -206,6 +206,16 @@ void MC_RobotTaskFB::operator()() {
     (*MessageLog) = AxesGroup->MessageLog.Messages;
 }
 
+MC_RobotTaskFB::~MC_RobotTaskFB() {
+    for (DINT _idx = 1; _idx <= PERIPHERY_ENTRIES; ++_idx) {
+        if (_peripheryOwner[_idx] == _instanceId) {
+            _peripheryInAdr[_idx] = nullptr;
+            _peripheryOutAdr[_idx] = nullptr;
+            _peripheryOwner[_idx] = 0U;
+        }
+    }
+}
+
 void MC_RobotTaskFB::AxesGroupFromTelegram(::srci::AxesGroup& AxesGroup) {
     this->AxesGroupFromTelegramCyclic(AxesGroup);
     this->AxesGroupFromTelegramCyclicOptional(AxesGroup);
