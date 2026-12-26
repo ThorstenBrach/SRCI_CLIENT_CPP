@@ -1,0 +1,8 @@
+{
+  "default": {
+    "srci-client": {
+      "baseline": "1.5.8",
+      "port-version": 0
+    }
+  }
+}

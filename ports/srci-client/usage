@@ -1,0 +1,8 @@
+srci-client provides CMake targets:
+
+  find_package(srci_client CONFIG REQUIRED)
+  target_link_libraries(main PRIVATE srci::client)
+
+With the feature "shared" also the DLL / .so (use one of the two targets, not both):
+
+  target_link_libraries(main PRIVATE srci::client_shared)

@@ -4,6 +4,8 @@ name: release
 # GitHub release with them and the notes from CHANGELOG.md. Before tagging: CLIENT_VERSION in
 # include/srci/api.hpp and a section "## [X.Y.Z]" in CHANGELOG.md. A version with a suffix (vX.Y.Z-rc1) is
 # published as pre-release. Started by hand (Run workflow) it only builds the packages, as a test.
+# After the release the version is entered into the vcpkg registry (ports/, versions/) with a commit on main;
+# from then on the tag must not be moved. Pre-releases are not entered.
 on:
   push:
     tags:
@@ -97,3 +99,30 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: packages/*
           fail_on_unmatched_files: true
+
+  vcpkg:
+    if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0  # the ports of older versions
+      - name: Enter the version
+        run: python3 .github/vcpkg_update.py "${GITHUB_REF_NAME#v}"
+      - name: Install the port and use it in a program
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install "srci-client[shared]" --overlay-ports=ports
+          cmake -S .github/package_test -B build/use -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          cmake --build build/use
+          ctest --test-dir build/use --output-on-failure
+      - name: Commit
+        run: |
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "vcpkg: srci-client ${GITHUB_REF_NAME#v}"
+          git push origin main

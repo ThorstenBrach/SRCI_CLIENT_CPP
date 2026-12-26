@@ -8,6 +8,10 @@ V1.5.8.0, profile V1.5, specification V1.5.9).
 
 ## [Unreleased]
 
+### Added
+- vcpkg: the repository is a vcpkg registry with the port `srci-client` (feature `shared` for the DLL / `.so`). The
+  release workflow enters new versions (ThorstenBrach/SRCI_INTERNAL#72).
+
 ### Fixed
 - A deleted `MC_RobotTaskFB` (also `RobotProgram`, `SrciClient`) releases its telegram buffers. Before, a new one
   could be refused with 16#8008 (`ERR_PERIPHERY_INVALID`) if its buffers got the same addresses.

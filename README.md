@@ -80,6 +80,39 @@ target_link_libraries(my_program PRIVATE srci::client)  # or srci::client_shared
 
 With the shared library the `.dll` (folder `bin`) must be next to your program. The packages are built with the default library parameters and must not be used with other values, because these change the memory layout. For other parameters, compilers (e.g. MinGW) or platforms build the library from source as shown above.
 
+**With [vcpkg](https://vcpkg.io):** this repository is also a vcpkg registry with the port `srci-client`. Put these two files next to your `CMakeLists.txt`. Each `baseline` is a full commit hash: for `microsoft/vcpkg` any recent commit, for this repository the newest one of `main` (`git ls-remote https://github.com/ThorstenBrach/SRCI_CLIENT_CPP main`).
+
+`vcpkg-configuration.json`:
+
+```json
+{
+  "default-registry": {
+    "kind": "git",
+    "repository": "https://github.com/microsoft/vcpkg",
+    "baseline": "<commit of microsoft/vcpkg>"
+  },
+  "registries": [
+    {
+      "kind": "git",
+      "repository": "https://github.com/ThorstenBrach/SRCI_CLIENT_CPP",
+      "reference": "main",
+      "baseline": "<commit of this repository>",
+      "packages": [ "srci-client" ]
+    }
+  ]
+}
+```
+
+`vcpkg.json` (without `features` only the static library is built):
+
+```json
+{
+  "dependencies": [ { "name": "srci-client", "features": [ "shared" ] } ]
+}
+```
+
+Configure with `-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake` and link `srci::client` or, for the DLL / `.so`, `srci::client_shared` as above. vcpkg copies the DLL next to your program.
+
 # Quick start
 
 ```cpp
