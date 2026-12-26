@@ -49,7 +49,7 @@ The library is delivered as source code and as ready-made packages. Building it 
 include(FetchContent)
 FetchContent_Declare(srci_client
     GIT_REPOSITORY https://github.com/ThorstenBrach/SRCI_CLIENT_CPP.git
-    GIT_TAG v1.5.8)
+    GIT_TAG v1.5.8.1)
 FetchContent_MakeAvailable(srci_client)
 
 target_link_libraries(my_program PRIVATE srci::client)

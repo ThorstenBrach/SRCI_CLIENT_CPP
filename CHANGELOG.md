@@ -4,9 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 The version is the version of the PLC library the client is generated from (1.5.8 = RobotLibrary
-V1.5.8.0, profile V1.5, specification V1.5.9).
+V1.5.8.0, profile V1.5, specification V1.5.9). Releases of the client only have a fourth digit (1.5.8.1).
 
 ## [Unreleased]
+
+## [1.5.8.1] - 2026-12-26
+
+Correction of the C++ client; the PLC library 1.5.8.0 is unchanged.
 
 ### Added
 - vcpkg: the repository is a vcpkg registry with the port `srci-client` (feature `shared` for the DLL / `.so`). The
