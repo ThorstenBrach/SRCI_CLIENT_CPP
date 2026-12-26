@@ -1,6 +1,6 @@
 {
   "name": "srci-client",
-  "version": "1.5.8",
+  "version": "1.5.8.1",
   "description": "Client for the Standard Robot Command Interface (SRCI): control industrial robots from C++",
   "homepage": "https://github.com/ThorstenBrach/SRCI_CLIENT_CPP",
   "license": "MIT",
